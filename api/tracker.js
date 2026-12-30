@@ -1,47 +1,151 @@
 'use strict';
 
-const { createHmac, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const cookieName = '__Host-loan_session';
-const duration = 12 * 60 * 60;
+const cookieName = '__Host-loan_account';
 const cookieOptions = 'Path=/; HttpOnly; Secure; SameSite=Strict';
+const viewFile = name => readFileSync(join(__dirname, '..', 'views', name), 'utf8');
+const views = {
+  login: {
+    title: 'Sign in', description: 'Open your Loan Tracker account.', action: 'login',
+    password: '<label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>',
+    links: '<a href="/signup">Sign up</a><a href="/reset-password">Forgot password?</a>'
+  },
+  signup: {
+    title: 'Sign up', description: 'Create an account to track your loans and payments.', action: 'signup',
+    password: '<label>Password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required><span class="hint">Use at least 12 characters.</span></label>',
+    links: '<a href="/">Already have an account? Sign in</a>'
+  },
+  reset: {
+    title: 'Reset password', description: 'Enter the email address for your account.', action: 'reset',
+    password: '', submit: 'Send reset link', links: '<a href="/">Back to sign in</a>'
+  }
+};
 
-function signature(key, value) {
-  return createHmac('sha256', key).update(value).digest('base64url');
-}
-
-function equal(first, second) {
-  const left = Buffer.from(first);
-  const right = Buffer.from(second);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function sessionCookie(req) {
-  return (req.headers.cookie ?? '').split(';').map(value => value.trim())
-    .find(value => value.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1) ?? '';
-}
-
-function signedIn(req, key) {
-  const token = sessionCookie(req);
-  const parts = /^(\d{10})\.([\w-]{43})$/.exec(token);
-  if (!parts) return false;
-  const [, expiry, supplied] = parts;
-  return Number(expiry) > Date.now() / 1000 && equal(supplied, signature(key, `session:${expiry}`));
-}
-
-function render(res, file, status, message = '') {
-  const page = readFileSync(join(__dirname, '..', 'views', file), 'utf8');
+function render(res, viewName, status = 200, message = '', error = false) {
+  const view = views[viewName];
+  const fields = {
+    TITLE: view.title, DESCRIPTION: view.description, ACTION: view.action,
+    PASSWORD: view.password, LINK_GROUP: view.links, SUBMIT: view.submit ?? view.title,
+    MESSAGE: message ? `<p class="notice${error ? ' error' : ''}" role="${error ? 'alert' : 'status'}">${message}</p>` : ''
+  };
   res.statusCode = status;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(page.replace('<!-- login-message -->', message));
+  res.end(viewFile('account.html').replace(/%%([A-Z_]+)%%/g, (_, key) => fields[key]));
 }
 
-function redirect(res) {
+function redirect(res, target) {
   res.statusCode = 303;
-  res.setHeader('Location', '/');
+  res.setHeader('Location', target);
   res.end();
+}
+
+async function firebase(key, method, body) {
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${method}?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000), cache: 'no-store'
+  });
+  const data = await response.json();
+  if (response.ok) return { data };
+  return { code: data.error?.message?.split(/[\s:]/)[0], status: response.status };
+}
+
+function sessionToken(req) {
+  const value = (req.headers.cookie ?? '').split(';').map(entry => entry.trim())
+    .find(entry => entry.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1) ?? '';
+  return /^[A-Za-z0-9_.-]{1,3500}$/.test(value) ? value : '';
+}
+
+function viewForRequest(req, origin) {
+  const path = new URL(req.url, origin).pathname;
+  const route = path === '/api/tracker' ? new URL(req.url, origin).searchParams.get('view') : path;
+  if (route === '/signup' || route === 'signup') return 'signup';
+  if (route === '/reset-password' || route === 'reset') return 'reset';
+  return 'login';
+}
+
+async function sendVerification(key, token) {
+  const attempt = await firebase(key, 'sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: token });
+  return Boolean(attempt.data);
+}
+
+function unavailable(res, flow) {
+  return render(res, flow, 503, 'Account service is temporarily unavailable. Please try again shortly.', true);
+}
+
+async function handleGet(req, res, key, view) {
+  const token = sessionToken(req);
+  if (view !== 'login' || !token) return render(res, view);
+  const result = await firebase(key, 'lookup', { idToken: token });
+  const user = result.data?.users?.[0];
+  if (user?.emailVerified && /^[A-Za-z0-9_-]{1,128}$/.test(user.localId ?? '')) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.end(viewFile('tracker.html').replace('__TRACKER_ACCOUNT_ID__', user.localId));
+  }
+  if (result.status >= 500) return unavailable(res, view);
+  res.setHeader('Set-Cookie', `${cookieName}=; Max-Age=0; ${cookieOptions}`);
+  return render(res, view);
+}
+
+async function handlePost(req, res, key, origin) {
+  if (req.headers.origin !== origin) {
+    res.statusCode = 403;
+    return res.end('Open Loan Tracker and submit the form there.');
+  }
+  const body = typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : req.body;
+  const action = body?.action;
+  if (action === 'logout') {
+    res.setHeader('Set-Cookie', `${cookieName}=; Max-Age=0; ${cookieOptions}`);
+    return redirect(res, '/');
+  }
+  if (!['login', 'signup', 'reset'].includes(action)) return render(res, 'login', 400, 'Open the sign-in page and try again.', true);
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  const password = body.password;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return render(res, action, 400, 'Enter a valid email address.', true);
+  }
+  if (action === 'reset') {
+    const reset = await firebase(key, 'sendOobCode', { requestType: 'PASSWORD_RESET', email });
+    if (!reset.data && reset.code !== 'EMAIL_NOT_FOUND') return unavailable(res, action);
+    return render(res, action, 200, 'If an account exists for that email, a password reset link is on its way.');
+  }
+  if (typeof password !== 'string' || password.length > 128 || password.length < (action === 'signup' ? 12 : 1)) {
+    return render(res, action, 400, action === 'signup' ? 'Choose a password with at least 12 characters.' : 'Enter your password.', true);
+  }
+  const auth = await firebase(key, action === 'signup' ? 'signUp' : 'signInWithPassword', { email, password, returnSecureToken: true });
+  if (action === 'signup' && auth.code === 'EMAIL_EXISTS') {
+    return render(res, 'signup', 200, 'Check your email for a verification link. If you already have an account, use Sign in or Forgot password.');
+  }
+  if (auth.code === 'TOO_MANY_ATTEMPTS_TRY_LATER' || auth.status === 429) {
+    return render(res, action, 429, 'Too many attempts. Try again later.', true);
+  }
+  if (auth.code === 'PASSWORD_DOES_NOT_MEET_REQUIREMENTS' || auth.code === 'WEAK_PASSWORD') {
+    return render(res, action, 400, 'Choose a stronger password and try again.', true);
+  }
+  if (action === 'login' && ['INVALID_LOGIN_CREDENTIALS', 'EMAIL_NOT_FOUND', 'INVALID_PASSWORD', 'USER_DISABLED'].includes(auth.code)) {
+    return render(res, 'login', 401, 'The email or password did not match.', true);
+  }
+  const token = auth.data?.idToken;
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_.-]{1,3500}$/.test(token)) return unavailable(res, action);
+  if (action === 'signup') {
+    const sent = await sendVerification(key, token);
+    return render(res, 'signup', sent ? 200 : 503, sent
+      ? 'Check your email and verify your address, then return here to sign in.'
+      : 'Your account was created. Sign in to request a new verification email.', !sent);
+  }
+  const lookup = await firebase(key, 'lookup', { idToken: token });
+  if (!lookup.data?.users?.length) return unavailable(res, 'login');
+  if (!lookup.data.users[0].emailVerified) {
+    const sent = await sendVerification(key, token);
+    return render(res, 'login', 403, sent
+      ? 'Verify your email before signing in. A new verification link is on its way.'
+      : 'Verify your email before signing in. Check your inbox or try again later.', true);
+  }
+  const expiry = Math.min(3600, Number(auth.data.expiresIn));
+  if (!Number.isInteger(expiry) || expiry <= 0) return unavailable(res, 'login');
+  res.setHeader('Set-Cookie', `${cookieName}=${token}; Max-Age=${expiry}; ${cookieOptions}`);
+  return redirect(res, '/');
 }
 
 module.exports = async function tracker(req, res) {
@@ -49,35 +153,17 @@ module.exports = async function tracker(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  const key = process.env.TRACKER_ACCESS_KEY;
-  if (!key || key.length < 32) {
-    res.statusCode = 503;
-    return res.end('Tracker sign-in is awaiting configuration.');
-  }
-  if (req.method === 'GET' || req.method === 'HEAD') {
-    return signedIn(req, key) ? render(res, 'tracker.html', 200) : render(res, 'login.html', 200);
-  }
-  if (req.method !== 'POST') {
+  const origin = `https://${req.headers.host}`;
+  const view = viewForRequest(req, origin);
+  const key = process.env.FIREBASE_WEB_API_KEY;
+  if (!key) return unavailable(res, view);
+  try {
+    if (req.method === 'GET' || req.method === 'HEAD') return await handleGet(req, res, key, view);
+    if (req.method === 'POST') return await handlePost(req, res, key, origin);
     res.statusCode = 405;
     res.setHeader('Allow', 'GET, HEAD, POST');
-    return res.end();
+    res.end();
+  } catch {
+    return unavailable(res, view);
   }
-  if (req.headers.origin !== `https://${req.headers.host}`) {
-    res.statusCode = 403;
-    return res.end('Open the tracker and submit the form there.');
-  }
-  const body = typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : req.body;
-  if (body?.action === 'logout') {
-    res.setHeader('Set-Cookie', `${cookieName}=; Max-Age=0; ${cookieOptions}`);
-    return redirect(res);
-  }
-  const password = body?.password;
-  if (body?.action !== 'login' || typeof password !== 'string' || password.length > 512 ||
-      !equal(signature(key, `login:${password}`), signature(key, `login:${key}`))) {
-    return render(res, 'login.html', 401, '<p class="error" role="alert">That access password did not match.</p>');
-  }
-  const expiry = Math.floor(Date.now() / 1000) + duration;
-  const token = `${expiry}.${signature(key, `session:${expiry}`)}`;
-  res.setHeader('Set-Cookie', `${cookieName}=${token}; Max-Age=${duration}; ${cookieOptions}`);
-  return redirect(res);
 };
