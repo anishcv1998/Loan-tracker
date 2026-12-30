@@ -59,6 +59,8 @@
     td .actions { justify-content:flex-end; }
     td button { padding:6px 10px; min-height:35px; font-size:.79rem; }
     .history { margin-top:26px; }
+    .payoff-section { margin-top:26px; }
+    .payoff-section .footnote { margin-top:9px; }
     .history summary { display:flex; justify-content:space-between; align-items:center; gap:12px; cursor:pointer; padding:14px 16px; font-weight:650; }
     .history summary::after { content:"+"; font-size:1.15rem; }
     .history[open] summary::after { content:"−"; }
@@ -178,6 +180,16 @@
         <p class="empty" id="empty-loans" hidden>Add a loan to start tracking.</p>
       </div>
     </section>
+    <section class="payoff-section" id="payoff-section" aria-labelledby="payoff-heading" hidden>
+      <div class="section-head"><h2 id="payoff-heading">Payoff dates</h2></div>
+      <div class="surface">
+        <table class="card-table" aria-label="Payoff dates by loan">
+          <thead><tr><th scope="col">Loan</th><th scope="col">My target date</th><th scope="col">Estimated payoff</th><th scope="col">Scheduled final EMI</th><th scope="col">Action</th></tr></thead>
+          <tbody id="payoff-loans"></tbody>
+        </table>
+      </div>
+      <p class="footnote">Estimates divide the current outstanding balance by the monthly EMI, starting from the next due date. They assume no new interest or fees are added to the recorded balance.</p>
+    </section>
     <details class="surface history" id="history" open>
       <summary>Payment history <span class="history-count" id="history-count"></span></summary>
       <div class="history-tools" id="history-tools" hidden>
@@ -203,6 +215,7 @@
         <label class="field">Balance as of <input name="balanceDate" type="date" aria-describedby="balance-date-hint"><span id="balance-date-hint" class="hint">Defaults to today when a balance changes.</span></label>
         <label class="field">Next due date <input name="dueDate" type="date"></label>
         <label class="field">Next instalment (₹) <input name="dueAmount" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+        <label class="field wide">Target payoff date <input name="payoffTargetDate" type="date"><span class="hint">Optional. Enter the date you plan to finish repaying this loan.</span></label>
         <label class="field wide">Pay through <input name="intermediary" maxlength="100" placeholder="Optional"><span class="hint">Enter who receives your transfer and forwards it to the lender.</span></label>
         <details class="terms-fields wide" id="loan-terms-fields">
           <summary>Loan terms</summary>
@@ -369,7 +382,8 @@
       for (const loan of data.loans) {
         if (!loan || !validId(loan.id) || loanIds.has(loan.id) || !validText(loan.name, 100) || !loan.name.trim() ||
             !validText(loan.note, 500) || !optionalMoney(loan.balance) || !optionalMoney(loan.dueAmount) ||
-            !optionalDate(loan.dueDate) || (loan.balance === null ? loan.balanceDate !== '' : !validDate(loan.balanceDate)) ||
+            !optionalDate(loan.dueDate) || !optionalDate(loan.payoffTargetDate ?? '') ||
+            (loan.balance === null ? loan.balanceDate !== '' : !validDate(loan.balanceDate)) ||
             !validText(loan.intermediary ?? '', 100) || !validateTerms(loan.terms)) return false;
         loanIds.add(loan.id);
       }
@@ -512,6 +526,40 @@
       return button;
     }
 
+    function estimatePayoff(loan, currentDate = today()) {
+      if (loan.balance === 0) return { label: 'Paid off', detail: `Zero balance as of ${dateText(loan.balanceDate)}` };
+      if (loan.balance === null) return { label: '—', detail: 'Enter outstanding balance' };
+      if (!loan.terms?.emi) return { label: '—', detail: 'Enter monthly EMI' };
+      if (!loan.dueDate) return { label: '—', detail: 'Enter next due date' };
+      if (loan.dueDate < currentDate) return { label: '—', detail: 'Update overdue due date' };
+      const payments = Math.ceil(loan.balance / loan.terms.emi);
+      const [firstYear, firstMonth, day] = loan.dueDate.split('-').map(Number);
+      const lastMonth = firstMonth - 1 + payments - 1;
+      const year = firstYear + Math.floor(lastMonth / 12);
+      if (year > 9999) return { label: '—', detail: 'Set a target payoff date' };
+      const month = lastMonth % 12;
+      const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const date = new Date(Date.UTC(year, month, Math.min(day, lastDay))).toISOString().slice(0, 10);
+      return { label: dateText(date), detail: plural(payments, 'monthly payment'), date };
+    }
+
+    function payoffRow(loan) {
+      const row = element('tr');
+      const name = element('td', loan.name, 'loan-title');
+      const target = element('td', loan.payoffTargetDate ? dateText(loan.payoffTargetDate) : '—');
+      target.dataset.label = 'My target date';
+      const estimate = estimatePayoff(loan);
+      const forecast = element('td');
+      forecast.dataset.label = 'Estimated payoff';
+      forecast.append(element('span', estimate.label, 'amount'), element('span', estimate.detail, 'sub'));
+      const scheduled = element('td', loan.terms?.emiEnd ? monthText(loan.terms.emiEnd) : '—');
+      scheduled.dataset.label = 'Scheduled final EMI';
+      const edit = element('td');
+      edit.append(action('Edit target', `Edit payoff target for ${loan.name}`, () => openLoan(loan, 'payoffTargetDate')));
+      row.append(name, target, forecast, scheduled, edit);
+      return row;
+    }
+
     function render() {
       const recorded = state.loans.filter(loan => loan.balance !== null);
       const unknownCount = state.loans.length - recorded.length;
@@ -533,6 +581,8 @@
       byId('loans-table').hidden = !state.loans.length;
       byId('empty-loans').hidden = !!state.loans.length;
       byId('loans').replaceChildren(...state.loans.map(loanRow));
+      byId('payoff-section').hidden = !state.loans.length;
+      byId('payoff-loans').replaceChildren(...state.loans.map(payoffRow));
       const filter = byId('history-filter');
       const selected = filter.value;
       filter.replaceChildren(new Option('All loans', ''), ...state.loans.map(loan => new Option(loan.name, loan.id)));
@@ -647,7 +697,10 @@
       setText('passbook-due', loan.balance !== 0 && loan.dueDate ? dateText(loan.dueDate) : '—');
       setText('passbook-instalment', loan.balance === 0 ? 'Paid off' : loan.dueAmount === null ? '' : `${money(loan.dueAmount)} instalment`);
       const terms = loan.terms ?? {};
+      const estimate = estimatePayoff(loan);
       const fields = [
+        ['Target payoff date', loan.payoffTargetDate, dateText],
+        ['Estimated payoff', estimate.date ? `${estimate.label} · ${estimate.detail}` : ''],
         ['Bank or lender', terms.lender], ['Pay through', loan.intermediary],
         ['Loan amount', terms.principal, money], ['Interest rate', terms.rate, value => `${value}%`],
         ['Term', terms.months, value => plural(value, 'month')], ['Monthly EMI', terms.emi, money],
@@ -673,7 +726,7 @@
       byId('passbook-feedback').hidden = false;
     }
 
-    function openLoan(loan = null) {
+    function openLoan(loan = null, focusField = loan ? 'balance' : 'name') {
       editingLoanId = loan?.id ?? null;
       loanForm.reset();
       byId('loan-terms-fields').open = false;
@@ -682,13 +735,14 @@
       loanForm.elements.balanceDate.max = today();
       if (loan) {
         for (const field of ['name', 'balanceDate', 'dueDate', 'note']) loanForm.elements[field].value = loan[field];
+        loanForm.elements.payoffTargetDate.value = loan.payoffTargetDate ?? '';
         for (const field of ['balance', 'dueAmount']) loanForm.elements[field].value = loan[field] === null ? '' : loan[field] / 100;
         loanForm.elements.intermediary.value = loan.intermediary ?? '';
         for (const field of ['lender', 'months', ...termRateFields, ...termMonthFields]) loanForm.elements[field].value = loan.terms?.[field] ?? '';
         for (const field of termMoneyFields) loanForm.elements[field].value = loan.terms?.[field] == null ? '' : loan.terms[field] / 100;
       }
       loanDialog.showModal();
-      loanForm.elements[loan ? 'balance' : 'name'].focus();
+      loanForm.elements[focusField].focus();
     }
 
     function openPayment(loan, payment = null) {
@@ -944,6 +998,7 @@
       }
       const loan = {
         id: existing?.id ?? newId(), name, balance, balanceDate, dueDate: data.get('dueDate'),
+        payoffTargetDate: data.get('payoffTargetDate'),
         dueAmount: fieldMoney(data, 'dueAmount'), note: data.get('note').trim(),
         intermediary: data.get('intermediary').trim(), terms
       };
