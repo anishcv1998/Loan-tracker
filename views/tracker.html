@@ -90,6 +90,20 @@
     .terms-list div { border-bottom:1px solid var(--line); padding-bottom:6px; }
     .terms-list dt { color:var(--muted); font-size:.8rem; }
     .terms-list dd { margin:3px 0 0; font-weight:650; overflow-wrap:anywhere; }
+    .passbook { width:min(950px,calc(100% - 28px)); }
+    .passbook-head { align-items:flex-start; }
+    .passbook-label { margin-bottom:4px; color:var(--muted); font-size:.83rem; font-weight:650; }
+    .passbook-title { font-family:Georgia,serif; font-weight:400; font-size:clamp(1.55rem,5vw,2.2rem); overflow-wrap:anywhere; }
+    .passbook-summary { margin:14px 0 16px; }
+    .passbook .terms-list { grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); padding-block:9px 3px; }
+    .passbook-ledger { margin-top:18px; }
+    .passbook-ledger .section-head { align-items:center; }
+    .passbook-name { overflow-wrap:anywhere; }
+    .ledger-note { max-width:230px; overflow-wrap:anywhere; }
+    .import-rows { min-height:125px; font-family:Consolas,monospace; }
+    .import-preview { margin-top:12px; }
+    .import-preview .surface { max-height:245px; overflow:auto; }
+    .import-preview .dialog-note { margin-bottom:8px; }
     @media (max-width:760px) {
       .shell { width:calc(100% - 28px); }
       main { padding-top:26px; }
@@ -214,9 +228,49 @@
     </form>
   </dialog>
 
-  <dialog id="terms-dialog" aria-labelledby="terms-title">
-    <div class="dialog-head"><h2 id="terms-title">Loan terms</h2><button type="button" data-close>Close</button></div>
-    <dl class="terms-list" id="loan-terms"></dl>
+  <dialog class="passbook" id="passbook-dialog" aria-labelledby="passbook-title">
+    <div class="dialog-head passbook-head">
+      <div><p class="passbook-label">Loan passbook</p><h2 class="passbook-title" id="passbook-title"></h2></div>
+      <button type="button" data-close>Close</button>
+    </div>
+    <div class="overview passbook-summary" aria-label="Loan summary">
+      <section class="metric"><p class="metric-label">Outstanding balance</p><p class="metric-value" id="passbook-balance">—</p><p class="metric-detail" id="passbook-as-of"></p></section>
+      <section class="metric"><p class="metric-label">Payments logged</p><p class="metric-value" id="passbook-paid">₹0</p><p class="metric-detail" id="passbook-count"></p></section>
+      <section class="metric"><p class="metric-label">Next due</p><p class="metric-value" id="passbook-due">—</p><p class="metric-detail" id="passbook-instalment"></p></section>
+    </div>
+    <details class="terms-fields" id="passbook-terms" open>
+      <summary>Loan details</summary>
+      <dl class="terms-list" id="loan-terms"></dl>
+      <p class="dialog-note" id="passbook-no-terms">Add the loan terms from Edit loan.</p>
+    </details>
+    <section class="passbook-ledger" aria-labelledby="passbook-ledger-title">
+      <div class="section-head"><h2 id="passbook-ledger-title">Payment history</h2><div class="actions"><button type="button" id="passbook-import">Import old payments</button><button type="button" class="primary" id="passbook-log">Log payment</button></div></div>
+      <p class="feedback" id="passbook-feedback" role="status" hidden></p>
+      <div class="surface">
+        <p class="empty" id="passbook-empty">No payments recorded for this loan.</p>
+        <table class="card-table" id="passbook-table" aria-label="Loan passbook payments" hidden>
+          <thead><tr><th scope="col">Date</th><th scope="col">Amount paid</th><th scope="col">Source</th><th scope="col">Time</th><th scope="col">Notes</th><th scope="col">Bank status</th><th scope="col">Action</th></tr></thead>
+          <tbody id="passbook-payments"></tbody>
+        </table>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog id="payment-import-dialog" aria-labelledby="payment-import-title">
+    <form id="payment-import-form">
+      <div class="dialog-head"><h2 id="payment-import-title">Import old payments</h2><button type="button" data-close>Cancel</button></div>
+      <p class="dialog-note passbook-name" id="payment-import-loan"></p>
+      <label class="field">Paste rows from Google Sheets or CSV
+        <textarea name="rows" class="import-rows" aria-describedby="payment-import-hint" required></textarea>
+        <span class="hint" id="payment-import-hint">Include the header row with Date and Amount. Source, Time and Notes are optional. Use DD/MM/YYYY or YYYY-MM-DD dates. The saved balance and due date stay as entered.</span>
+      </label>
+      <p class="error dialog-error" role="alert" hidden></p>
+      <div id="payment-import-preview" class="import-preview" hidden>
+        <p id="payment-import-summary" class="dialog-note" role="status"></p>
+        <div class="surface" id="payment-import-preview-table"><table aria-label="Payments to import"><thead><tr><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Source and time</th></tr></thead><tbody id="payment-import-rows"></tbody></table></div>
+      </div>
+      <div class="dialog-actions"><button type="submit" value="preview" id="review-payments">Preview payments</button><button type="submit" value="add" class="primary" id="save-past-payments" hidden>Add payments</button></div>
+    </form>
   </dialog>
 
   <dialog id="payment-dialog" aria-labelledby="payment-dialog-title">
@@ -383,12 +437,17 @@
     let paymentLoanId = null;
     let editingPaymentId = null;
     let pendingBackup = null;
+    let passbookLoanId = null;
+    let reviewedPayments = [];
     const loanDialog = byId('loan-dialog');
     const paymentDialog = byId('payment-dialog');
     const restoreDialog = byId('restore-dialog');
+    const passbookDialog = byId('passbook-dialog');
+    const paymentImportDialog = byId('payment-import-dialog');
     const loanForm = byId('loan-form');
     const paymentForm = byId('payment-form');
     const restoreForm = byId('restore-form');
+    const paymentImportForm = byId('payment-import-form');
 
     function load() {
       try {
@@ -479,6 +538,7 @@
       filter.replaceChildren(new Option('All loans', ''), ...state.loans.map(loan => new Option(loan.name, loan.id)));
       filter.value = state.loans.some(loan => loan.id === selected) ? selected : '';
       renderHistory();
+      if (passbookDialog.open) renderPassbook();
     }
 
     function renderHistory() {
@@ -496,7 +556,7 @@
       setText('empty-history', selected ? 'No payments recorded for this loan.' : 'Payments you record will appear here.');
       const ordered = [...visible].reverse().sort((first, second) =>
         second.date.localeCompare(first.date) || (second.time ?? '').localeCompare(first.time ?? ''));
-      byId('payments').replaceChildren(...ordered.map(paymentRow));
+      byId('payments').replaceChildren(...ordered.map(payment => paymentRow(payment)));
     }
 
     function loanRow(loan) {
@@ -521,24 +581,20 @@
       else status.append(element('span', 'Open', 'pill'));
       const buttons = element('td');
       const actions = element('div', '', 'actions');
-      if (loan.intermediary || Object.values(loan.terms ?? {}).some(value => value != null && value !== '')) {
-        actions.append(action('Terms', `View terms for ${loan.name}`, () => openTerms(loan)));
-      }
+      actions.append(action('Passbook', `Open passbook for ${loan.name}`, () => openPassbook(loan)));
       actions.append(action('Edit', `Edit ${loan.name}`, () => openLoan(loan)), action('Log payment', `Log payment for ${loan.name}`, () => openPayment(loan)));
       buttons.append(actions);
       row.append(name, balance, due, status, buttons);
       return row;
     }
 
-    function paymentRow(payment) {
+    function paymentRow(payment, inPassbook = false) {
       const loan = state.loans.find(candidate => candidate.id === payment.loanId);
       const row = element('tr');
       const date = element('td', dateText(payment.date));
-      if (payment.time) date.append(element('span', timeText(payment.time), 'sub'));
-      const name = element('td', loan.name);
-      name.dataset.label = 'Loan';
-      if (payment.note) name.append(element('span', payment.note, 'sub'));
-      if (payment.referenceNote && payment.referenceNote !== payment.note) name.append(element('span', payment.referenceNote, 'sub'));
+      if (!inPassbook && payment.time) date.append(element('span', timeText(payment.time), 'sub'));
+      const notes = [payment.note, payment.referenceNote].filter(Boolean);
+      const distinctNotes = [...new Set(notes)];
       const amount = element('td', money(payment.amount), 'amount');
       amount.dataset.label = 'Amount paid';
       if (payment.via) amount.append(element('span', `Sent to ${payment.via}`, 'sub'));
@@ -554,11 +610,42 @@
       if (payment.bankAmount != null) bank.append(element('span', money(payment.bankAmount), 'sub'));
       const edit = element('td');
       edit.append(action('Edit', `Edit payment to ${loan.name} on ${dateText(payment.date)}`, () => openPayment(loan, payment)));
-      row.append(date, name, amount, source, bank, edit);
+      if (inPassbook) {
+        const time = element('td', payment.time ? timeText(payment.time) : '—');
+        time.dataset.label = 'Time';
+        const note = element('td', distinctNotes[0] || '—', 'ledger-note');
+        note.dataset.label = 'Notes';
+        for (const extra of distinctNotes.slice(1)) note.append(element('span', extra, 'sub'));
+        row.append(date, amount, source, time, note, bank, edit);
+      } else {
+        const name = element('td', loan.name);
+        name.dataset.label = 'Loan';
+        for (const note of distinctNotes) name.append(element('span', note, 'sub'));
+        row.append(date, name, amount, source, bank, edit);
+      }
       return row;
     }
 
-    function openTerms(loan) {
+    function openPassbook(loan) {
+      passbookLoanId = loan.id;
+      byId('passbook-terms').open = true;
+      byId('passbook-feedback').hidden = true;
+      renderPassbook();
+      passbookDialog.showModal();
+    }
+
+    function renderPassbook() {
+      const loan = state.loans.find(item => item.id === passbookLoanId);
+      if (!loan) return passbookDialog.close();
+      const payments = state.payments.filter(payment => payment.loanId === loan.id)
+        .sort((first, second) => first.date.localeCompare(second.date) || (first.time ?? '').localeCompare(second.time ?? ''));
+      setText('passbook-title', loan.name);
+      setText('passbook-balance', loan.balance === null ? '—' : money(loan.balance));
+      setText('passbook-as-of', loan.balanceDate ? `As of ${dateText(loan.balanceDate)}` : 'Balance to confirm');
+      setText('passbook-paid', money(payments.reduce((sum, payment) => sum + payment.amount, 0)));
+      setText('passbook-count', plural(payments.length, 'payment'));
+      setText('passbook-due', loan.balance !== 0 && loan.dueDate ? dateText(loan.dueDate) : '—');
+      setText('passbook-instalment', loan.balance === 0 ? 'Paid off' : loan.dueAmount === null ? '' : `${money(loan.dueAmount)} instalment`);
       const terms = loan.terms ?? {};
       const fields = [
         ['Bank or lender', terms.lender], ['Pay through', loan.intermediary],
@@ -567,16 +654,23 @@
         ['Total interest', terms.totalInterest, money], ['Total scheduled repayment', terms.scheduledTotal, money],
         ['Processing fee', terms.processingFee, money], ['Processing fee rate', terms.processingFeeRate, value => `${value}%`],
         ['Amount disbursed', terms.disbursed, money], ['First EMI month', terms.emiStart, monthText],
-        ['Last EMI month', terms.emiEnd, monthText]
+        ['Last EMI month', terms.emiEnd, monthText], ['Notes', loan.note]
       ];
       const rows = fields.filter(([, value]) => value != null && value !== '').map(([label, value, format]) => {
         const row = element('div');
         row.append(element('dt', label), element('dd', format ? format(value) : value));
         return row;
       });
-      setText('terms-title', `${loan.name} terms`);
       byId('loan-terms').replaceChildren(...rows);
-      byId('terms-dialog').showModal();
+      byId('passbook-no-terms').hidden = !!rows.length;
+      byId('passbook-empty').hidden = !!payments.length;
+      byId('passbook-table').hidden = !payments.length;
+      byId('passbook-payments').replaceChildren(...payments.map(payment => paymentRow(payment, true)));
+    }
+
+    function passbookMessage(message) {
+      setText('passbook-feedback', message);
+      byId('passbook-feedback').hidden = false;
     }
 
     function openLoan(loan = null) {
@@ -626,6 +720,134 @@
       return value === null || value === '' ? null : Math.round(Number(value) * 100);
     }
 
+    function readDelimitedRows(text) {
+      const separator = text.split('\n', 1)[0].includes('\t') ? '\t' : ',';
+      const rows = [];
+      let cells = [];
+      let value = '';
+      let quoted = false;
+      for (let index = 0; index < text.length; index++) {
+        const character = text[index];
+        if (quoted && character === '"' && text[index + 1] === '"') {
+          value += '"';
+          index++;
+        } else if (character === '"' && (quoted || !value)) {
+          quoted = !quoted;
+        } else if (!quoted && (character === separator || character === '\n')) {
+          cells.push(value.trim());
+          value = '';
+          if (character === '\n') {
+            rows.push(cells);
+            cells = [];
+          }
+        } else {
+          value += character;
+        }
+      }
+      if (quoted) throw Error('A quoted cell is incomplete. Copy the rows again from your sheet.');
+      rows.push([...cells, value.trim()]);
+      return rows;
+    }
+
+    function readPaymentDate(text) {
+      if (validDate(text)) return text;
+      const numeric = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+      if (numeric) return `${numeric[3]}-${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`;
+      const named = /^(\d{1,2})[- ]([a-z]{3})[- ](\d{4})$/i.exec(text);
+      if (!named) return '';
+      const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(named[2].toLowerCase()) + 1;
+      return `${named[3]}-${String(month).padStart(2, '0')}-${named[1].padStart(2, '0')}`;
+    }
+
+    function readPaymentTime(text) {
+      const parts = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*(AM|PM)?$/i.exec(text);
+      if (!parts) return text;
+      let hour = Number(parts[1]);
+      if (parts[3]) {
+        if (hour < 1 || hour > 12) return text;
+        hour = hour % 12 + (parts[3].toUpperCase() === 'PM' ? 12 : 0);
+      }
+      return `${String(hour).padStart(2, '0')}:${parts[2]}`;
+    }
+
+    function readPaymentAmount(text) {
+      const cleaned = text.replace(/^₹\s*/, '');
+      if (!/^(?:\d+|\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(cleaned)) return null;
+      return Math.round(Number(cleaned.replace(/,/g, '')) * 100);
+    }
+
+    function readPastPayments(input, loanId) {
+      const rows = readDelimitedRows(input.replace(/\r\n?/g, '\n').trim());
+      const headers = rows.shift().map(header => header.toLowerCase().replace(/\s+/g, ' '));
+      const column = name => headers.indexOf(name);
+      const dateColumn = column('date');
+      const amountColumn = ['amount', 'amount paid', 'amount (₹)'].map(column).find(index => index >= 0);
+      if (dateColumn < 0 || amountColumn === undefined) throw Error('Include the Date and Amount column headers.');
+      const read = (cells, name) => cells[column(name)] ?? '';
+      const nonEmpty = rows.map((cells, index) => ({ cells, line: index + 2 })).filter(row => row.cells.some(Boolean));
+      const parsed = [];
+      let skippedTotal = false;
+      let total = 0;
+      for (const [index, { cells, line }] of nonEmpty.entries()) {
+        const amount = readPaymentAmount(cells[amountColumn] ?? '');
+        const rawDate = cells[dateColumn] ?? '';
+        const isFooter = !rawDate && index === nonEmpty.length - 1 && parsed.length > 0 && amount === total &&
+          cells.every((cell, col) => col === amountColumn || !cell || /^(?:grand\s+)?(?:sub)?total$/i.test(cell));
+        if (isFooter) {
+          skippedTotal = true;
+          continue;
+        }
+        const date = readPaymentDate(rawDate);
+        if (!validDate(date) || date > today()) throw Error(`Row ${line} needs a valid payment date on or before today.`);
+        if (!validMoney(amount) || amount === 0) throw Error(`Row ${line} needs a positive payment amount.`);
+        const source = read(cells, 'source');
+        const time = readPaymentTime(read(cells, 'time'));
+        const note = read(cells, 'notes') || read(cells, 'note');
+        if (!optionalTime(time)) throw Error(`Row ${line} needs a time like 4:00 PM or 16:00, or a blank time.`);
+        if (!validText(source, 100) || !validText(note, 500)) throw Error(`Row ${line} has a source or note that is too long.`);
+        parsed.push({ loanId, date, amount, source, time, note });
+        total += amount;
+      }
+      if (!parsed.length) throw Error('Paste at least one payment row below the column headers.');
+      return { parsed, skippedTotal };
+    }
+
+    function findNewPayments(parsed, loanId) {
+      const recorded = new Map();
+      function addToIndex(payment) {
+        const key = `${payment.date}:${payment.amount}`;
+        const times = recorded.get(key) ?? new Set();
+        times.add(payment.time ?? '');
+        recorded.set(key, times);
+      }
+      for (const payment of state.payments) {
+        if (payment.loanId === loanId) addToIndex(payment);
+      }
+      return parsed.filter(payment => {
+        const times = recorded.get(`${payment.date}:${payment.amount}`);
+        if (times && (!payment.time || times.has('') || times.has(payment.time))) return false;
+        addToIndex(payment);
+        return true;
+      });
+    }
+
+    function clearPaymentPreview() {
+      reviewedPayments = [];
+      byId('payment-import-preview').hidden = true;
+      byId('save-past-payments').hidden = true;
+    }
+
+    function openPaymentImport() {
+      const loan = state.loans.find(item => item.id === passbookLoanId);
+      if (!loan) return;
+      paymentImportForm.reset();
+      clearPaymentPreview();
+      formError(paymentImportForm, '');
+      setText('payment-import-loan', `Add past payments to ${loan.name}.`);
+      paymentImportDialog.showModal();
+      paymentImportForm.elements.rows.focus();
+    }
+
     function readTerms(data) {
       const terms = { lender: data.get('lender').trim() };
       for (const name of termMoneyFields) terms[name] = fieldMoney(data, name);
@@ -646,6 +868,55 @@
 
     byId('add-loan').addEventListener('click', () => openLoan());
     byId('history-filter').addEventListener('change', renderHistory);
+    byId('passbook-import').addEventListener('click', openPaymentImport);
+    byId('passbook-log').addEventListener('click', () => {
+      const loan = state.loans.find(item => item.id === passbookLoanId);
+      if (loan) openPayment(loan);
+    });
+    paymentImportForm.elements.rows.addEventListener('input', () => {
+      clearPaymentPreview();
+      formError(paymentImportForm, '');
+    });
+    paymentImportForm.addEventListener('submit', event => {
+      event.preventDefault();
+      formError(paymentImportForm, '');
+      const loanId = passbookLoanId;
+      if (event.submitter?.value === 'add' && reviewedPayments.length) {
+        const payments = findNewPayments(reviewedPayments, loanId);
+        if (payments.length !== reviewedPayments.length) {
+          clearPaymentPreview();
+          return formError(paymentImportForm, 'Payment history changed. Preview the rows again.');
+        }
+        const additions = payments.map(payment => ({ ...payment, id: newId() }));
+        const message = `${plural(additions.length, 'past payment')} added.`;
+        if (save({ ...state, payments: [...state.payments, ...additions] }, paymentImportForm, message)) {
+          paymentImportDialog.close();
+          passbookMessage(message);
+          clearPaymentPreview();
+        }
+        return;
+      }
+      clearPaymentPreview();
+      try {
+        const { parsed, skippedTotal } = readPastPayments(paymentImportForm.elements.rows.value, loanId);
+        reviewedPayments = findNewPayments(parsed, loanId);
+        const duplicateCount = parsed.length - reviewedPayments.length;
+        const summary = `${plural(reviewedPayments.length, 'payment')} ready to add · ${money(reviewedPayments.reduce((sum, row) => sum + row.amount, 0))}.`;
+        const skipped = duplicateCount ? ` ${duplicateCount} matching payments skipped using date, amount and available time.` : '';
+        setText('payment-import-summary', summary + skipped + (skippedTotal ? ' The sheet’s total row was left out.' : ''));
+        byId('payment-import-rows').replaceChildren(...reviewedPayments.map(payment => {
+          const row = element('tr');
+          const source = [payment.source, payment.time ? timeText(payment.time) : ''].filter(Boolean).join(' · ');
+          row.append(element('td', dateText(payment.date)), element('td', money(payment.amount), 'amount'), element('td', source || '—'));
+          return row;
+        }));
+        byId('payment-import-preview').hidden = false;
+        byId('payment-import-preview-table').hidden = !reviewedPayments.length;
+        byId('save-past-payments').hidden = !reviewedPayments.length;
+      } catch (error) {
+        formError(paymentImportForm, error.message);
+      }
+    });
     paymentForm.elements.bankStatus.addEventListener('change', updateBankFields);
     paymentForm.elements.date.addEventListener('change', updateBankFields);
     loanForm.addEventListener('invalid', event => {
@@ -699,6 +970,7 @@
       const payments = editingPaymentId ? state.payments.map(item => item.id === payment.id ? payment : item) : [...state.payments, payment];
       if (save({ ...state, loans, payments }, paymentForm, editingPaymentId ? 'Payment updated.' : 'Payment logged. Update the next due date in Edit if it has changed.')) {
         paymentDialog.close();
+        if (passbookDialog.open) passbookMessage(editingPaymentId ? 'Payment updated.' : 'Payment logged.');
         if (byId('history-filter').value) {
           byId('history-filter').value = loan.id;
           renderHistory();
@@ -746,7 +1018,7 @@
     restoreDialog.addEventListener('close', () => { pendingBackup = null; });
     window.addEventListener('storage', event => {
       if (event.key !== storageKey && event.key !== null) return;
-      if (loanDialog.open || paymentDialog.open || restoreDialog.open || byId('terms-dialog').open) return;
+      if (loanDialog.open || paymentDialog.open || restoreDialog.open || paymentImportDialog.open) return;
       state = defaults();
       load();
       render();
