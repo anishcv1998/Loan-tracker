@@ -48,7 +48,7 @@ module.exports = async function tracker(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'same-origin');
   const key = process.env.TRACKER_ACCESS_KEY;
   if (!key || key.length < 32) {
     res.statusCode = 503;
