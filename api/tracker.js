@@ -14,6 +14,7 @@ const views = {
   },
   signup: {
     title: 'Sign up', description: 'Create an account to track your loans and payments.', action: 'signup',
+    name: '<label>Display name<input type="text" name="displayName" autocomplete="name" maxlength="80" required></label>',
     password: '<label>Password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required><span class="hint">Use at least 12 characters.</span></label>',
     links: '<a href="/">Already have an account? Sign in</a>'
   },
@@ -27,7 +28,7 @@ function render(res, viewName, status = 200, message = '', error = false) {
   const view = views[viewName];
   const fields = {
     TITLE: view.title, DESCRIPTION: view.description, ACTION: view.action,
-    PASSWORD: view.password, LINK_GROUP: view.links, SUBMIT: view.submit ?? view.title,
+    NAME: view.name ?? '', PASSWORD: view.password, LINK_GROUP: view.links, SUBMIT: view.submit ?? view.title,
     MESSAGE: message ? `<p class="notice${error ? ' error' : ''}" role="${error ? 'alert' : 'status'}">${message}</p>` : ''
   };
   res.statusCode = status;
@@ -74,18 +75,56 @@ function unavailable(res, flow) {
   return render(res, flow, 503, 'Account service is temporarily unavailable. Please try again shortly.', true);
 }
 
-async function handleGet(req, res, key, view) {
+function escapeHtml(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return value.replace(/[&<>"']/g, character => entities[character]);
+}
+
+function validName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name && name.length <= 80 && !/[\u0000-\u001f\u007f]/.test(name) ? name : '';
+}
+
+function renderTracker(res, user, profileStatus) {
+  const email = typeof user.email === 'string' ? user.email : '';
+  const name = validName(user.displayName);
+  const label = name || email.split('@')[0] || 'Account';
+  const saved = profileStatus === 'saved';
+  const message = saved ? 'Profile name updated.' : profileStatus === 'invalid'
+    ? 'Enter a name of up to 80 characters.' : profileStatus === 'error'
+      ? 'Could not save your profile name. Try again.' : '';
+  const replacements = {
+    TRACKER_ACCOUNT_ID: user.localId, PROFILE_LABEL: escapeHtml(label),
+    PROFILE_INITIAL: escapeHtml(Array.from(label.toUpperCase())[0]), PROFILE_EMAIL: escapeHtml(email),
+    PROFILE_NAME: escapeHtml(name), PROFILE_OPEN: message && !saved ? 'open' : '',
+    PROFILE_MESSAGE: message ? `<p class="profile-feedback" role="${saved ? 'status' : 'alert'}">${message}</p>` : ''
+  };
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.end(viewFile('tracker.html').replace(/__(TRACKER_ACCOUNT_ID|PROFILE_[A-Z_]+)__/g, (match, key) => replacements[key] ?? match));
+}
+
+async function handleGet(req, res, key, view, origin) {
   const token = sessionToken(req);
   if (view !== 'login' || !token) return render(res, view);
   const result = await firebase(key, 'lookup', { idToken: token });
   const user = result.data?.users?.[0];
   if (user?.emailVerified && /^[A-Za-z0-9_-]{1,128}$/.test(user.localId ?? '')) {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    return res.end(viewFile('tracker.html').replace('__TRACKER_ACCOUNT_ID__', user.localId));
+    return renderTracker(res, user, new URL(req.url, origin).searchParams.get('profile'));
   }
   if (result.status >= 500) return unavailable(res, view);
   res.setHeader('Set-Cookie', `${cookieName}=; Max-Age=0; ${cookieOptions}`);
   return render(res, view);
+}
+
+async function updateProfile(req, res, key, value) {
+  const token = sessionToken(req);
+  if (!token) return redirect(res, '/');
+  const user = await firebase(key, 'lookup', { idToken: token });
+  if (!user.data?.users?.[0]?.emailVerified) return redirect(res, '/');
+  const displayName = validName(value);
+  if (!displayName) return redirect(res, '/?profile=invalid');
+  const result = await firebase(key, 'update', { idToken: token, displayName, returnSecureToken: false });
+  return redirect(res, result.data ? '/?profile=saved' : '/?profile=error');
 }
 
 async function handlePost(req, res, key, origin) {
@@ -99,6 +138,7 @@ async function handlePost(req, res, key, origin) {
     res.setHeader('Set-Cookie', `${cookieName}=; Max-Age=0; ${cookieOptions}`);
     return redirect(res, '/');
   }
+  if (action === 'profile') return updateProfile(req, res, key, body.displayName);
   if (!['login', 'signup', 'reset'].includes(action)) return render(res, 'login', 400, 'Open the sign-in page and try again.', true);
   const email = typeof body.email === 'string' ? body.email.trim() : '';
   const password = body.password;
@@ -113,7 +153,13 @@ async function handlePost(req, res, key, origin) {
   if (typeof password !== 'string' || password.length > 128 || password.length < (action === 'signup' ? 12 : 1)) {
     return render(res, action, 400, action === 'signup' ? 'Choose a password with at least 12 characters.' : 'Enter your password.', true);
   }
-  const auth = await firebase(key, action === 'signup' ? 'signUp' : 'signInWithPassword', { email, password, returnSecureToken: true });
+  const account = { email, password, returnSecureToken: true };
+  if (action === 'signup' && body.displayName !== undefined) {
+    const displayName = validName(body.displayName);
+    if (!displayName) return render(res, 'signup', 400, 'Enter a display name of up to 80 characters.', true);
+    account.displayName = displayName;
+  }
+  const auth = await firebase(key, action === 'signup' ? 'signUp' : 'signInWithPassword', account);
   if (action === 'signup' && auth.code === 'EMAIL_EXISTS') {
     return render(res, 'signup', 200, 'Check your email for a verification link. If you already have an account, use Sign in or Forgot password.');
   }
@@ -158,7 +204,7 @@ module.exports = async function tracker(req, res) {
   const key = process.env.FIREBASE_WEB_API_KEY;
   if (!key) return unavailable(res, view);
   try {
-    if (req.method === 'GET' || req.method === 'HEAD') return await handleGet(req, res, key, view);
+    if (req.method === 'GET' || req.method === 'HEAD') return await handleGet(req, res, key, view, origin);
     if (req.method === 'POST') return await handlePost(req, res, key, origin);
     res.statusCode = 405;
     res.setHeader('Allow', 'GET, HEAD, POST');
