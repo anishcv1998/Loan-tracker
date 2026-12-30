@@ -1,9 +1,5 @@
-# Loan Tracker
+# Loan Tracker sign-in
 
-Track outstanding loan balances, upcoming due dates and payment history in Indian rupees.
+This version adds password sign-in for one owner. The sign-in form and session checks run on Vercel. Loan records continue to use the browser’s local storage on the existing website address.
 
-Open `index.html` in a browser and select **Add loan**. Enter the confirmed outstanding balance and the next due date when available. Expand **Loan terms** to add the loan amount, interest, EMI, fees and schedule.
-
-For payments routed through someone, enter their name in **Pay through**. Use **Log payment** to record the transfer. After it reaches the bank, edit the payment to record the bank transfer or confirm the credit. Filter **Payment history** by loan to see its payments and subtotal.
-
-The tracker runs offline in a single HTML file. It saves entries in the current browser. Use **Export backup** to copy your records. In **Restore**, choose **Add to tracker** to merge records from a backup or **Replace all entries** to replace the current records. Keep backup files private because they contain your loan and payment details.
+Before deploying, add a Production environment variable named `TRACKER_ACCESS_KEY` in the Vercel project. Use a randomly generated password of at least 32 characters and keep it in your password manager. The website uses that value as the access password. Deploy these files to the existing Vercel project and visit its same address to retain the browser’s saved records.
