@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'">
+  <title>%%TITLE%% · Loan Tracker</title>
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:#f5f6ef; color:#192f26; font-family:"Segoe UI",system-ui,sans-serif; }
+    main { width:min(100%,440px); background:#fffefa; border:1px solid #dde4d9; border-radius:18px; padding:clamp(21px,6vw,35px); }
+    .brand { display:flex; align-items:center; gap:10px; font-size:.89rem; font-weight:700; }
+    .mark { width:32px; height:32px; display:grid; place-items:center; color:white; background:#215842; border-radius:10px; }
+    h1 { margin:23px 0 6px; font:400 2.55rem/1.1 Georgia,serif; letter-spacing:-.05em; }
+    p { margin:0; color:#52645a; font-size:.92rem; line-height:1.45; }
+    form { display:grid; gap:13px; margin-top:21px; }
+    label { display:grid; gap:5px; font-size:.88rem; font-weight:650; }
+    button,input { min-height:44px; padding:8px 11px; border-radius:8px; font:inherit; }
+    input { width:100%; border:1px solid #a7baac; background:white; color:#192f26; }
+    button { border:1px solid #215842; color:white; background:#215842; font-weight:650; cursor:pointer; }
+    button:hover { background:#183b2e; }
+    :focus-visible { outline:3px solid #42785c; outline-offset:3px; }
+    .hint { color:#52645a; font-size:.78rem; font-weight:400; }
+    .notice { margin-top:15px; padding:10px; border-radius:8px; background:#e5efe2; }
+    .error { color:#8e261d; background:#fff1ec; }
+    nav { display:flex; flex-wrap:wrap; gap:10px 18px; margin-top:18px; }
+    a { color:#215842; font-size:.87rem; font-weight:650; text-underline-offset:3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true">₹</span> Loan Tracker</div>
+    <h1>%%TITLE%%</h1>
+    <p>%%DESCRIPTION%%</p>
+    %%MESSAGE%%
+    <form method="post" action="/api/tracker">
+      <input type="hidden" name="action" value="%%ACTION%%">
+      <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      %%PASSWORD%%
+      <button type="submit">%%SUBMIT%%</button>
+    </form>
+    <nav aria-label="Account options">%%LINK_GROUP%%</nav>
+  </main>
+</body>
+</html>
