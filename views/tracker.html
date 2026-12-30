@@ -13,6 +13,17 @@
     .shell { width:min(1120px,calc(100% - 56px)); margin-inline:auto; }
     .topbar { background:var(--card); border-bottom:1px solid var(--line); }
     .topbar .shell { min-height:66px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .topbar .tools { justify-content:flex-end; }
+    .profile { position:relative; }
+    .profile summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:7px; padding:5px 8px; min-height:40px; border:1px solid var(--line); border-radius:8px; font-size:.86rem; font-weight:650; }
+    .profile summary::-webkit-details-marker { display:none; }
+    .profile summary:hover, .profile[open] summary { background:var(--soft); }
+    .profile-avatar { display:grid; width:25px; height:25px; place-items:center; border-radius:50%; background:var(--green); color:#fff; }
+    .profile-name { display:block; max-width:min(150px,32vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .profile-panel { position:absolute; left:0; top:calc(100% + 7px); z-index:2; background:var(--card); width:min(288px,calc(100vw - 28px)); border:1px solid var(--line); border-radius:12px; padding:13px; box-shadow:0 10px 26px #192f2620; }
+    .profile-panel form { display:grid; gap:8px; }
+    .profile-panel p { margin:0 0 9px; color:var(--muted); font-size:.82rem; overflow-wrap:anywhere; }
+    .profile-feedback { font-size:.83rem; color:var(--green); margin:-14px 0 16px; }
     .brand { display:flex; align-items:center; gap:10px; font-size:.92rem; font-weight:700; }
     .brand-mark { display:grid; place-items:center; width:31px; height:31px; border-radius:10px; background:var(--green); color:white; font-weight:650; }
     .tools,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -94,6 +105,9 @@
       .history-table td { font-size:.8rem; }
     }
     @media (max-width:530px) {
+      .topbar .shell { flex-wrap:wrap; justify-content:flex-start; padding-block:7px; gap:6px 12px; }
+      .topbar .tools { flex-basis:100%; justify-content:flex-start; }
+      .profile summary { min-height:36px; padding:4px 7px; font-size:.77rem; }
       .overview { grid-template-columns:1fr 1fr; gap:8px; margin-bottom:24px; }
       .metric { padding:12px; }
       .metric:first-child { grid-column:1 / -1; }
@@ -108,6 +122,17 @@
     <div class="shell">
       <div class="brand"><span class="brand-mark" aria-hidden="true">₹</span> Loan Tracker</div>
       <div class="tools">
+        <details class="profile" __PROFILE_OPEN__>
+          <summary aria-label="Profile for __PROFILE_LABEL__"><span class="profile-avatar" aria-hidden="true">__PROFILE_INITIAL__</span><span class="profile-name">__PROFILE_LABEL__</span></summary>
+          <div class="profile-panel">
+            <p>__PROFILE_EMAIL__</p>
+            <form method="post" action="/api/tracker">
+              <input type="hidden" name="action" value="profile">
+              <label class="field">Display name <input name="displayName" value="__PROFILE_NAME__" maxlength="80" autocomplete="name" required></label>
+              <button type="submit" class="primary">Save name</button>
+            </form>
+          </div>
+        </details>
         <button type="button" id="export-backup">Export backup</button>
         <button type="button" id="choose-backup">Restore</button>
         <form method="post" action="/api/tracker">
@@ -119,6 +144,7 @@
     </div>
   </header>
   <main class="shell">
+    __PROFILE_MESSAGE__
     <div class="heading">
       <div><h1>My loan overview</h1><p>Track balances, due dates and payments in rupees.</p></div>
       <button type="button" id="add-loan" class="primary">+ Add loan</button>
