@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "functions": {
+    "api/tracker.js": { "includeFiles": "views/**" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/tracker" },
+    { "source": "/index.html", "destination": "/api/tracker" }
+  ]
+}
