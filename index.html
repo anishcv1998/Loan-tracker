@@ -41,7 +41,7 @@
     td,th { padding:12px 15px; }
     td { border-top:1px solid var(--line); font-size:.89rem; }
     .loan-title { font-weight:700; overflow-wrap:anywhere; }
-    .sub { display:block; margin-top:4px; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
+    .sub { display:block; margin-top:4px; color:var(--muted); font-size:.78rem; white-space:normal; overflow-wrap:anywhere; }
     .amount { font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
     .pill { display:inline-block; border-radius:30px; padding:4px 9px; background:var(--soft); color:#24573d; font-size:.74rem; font-weight:650; }
     .pill.pending,.pill.late { color:var(--warn); background:var(--warn-bg); }
@@ -72,6 +72,13 @@
     .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
     .dialog-note { font-size:.9rem; margin-bottom:13px; color:var(--muted); line-height:1.45; }
     .dialog-error { margin-top:12px; }
+    .terms-fields { border:1px solid var(--line); border-radius:8px; padding:9px 11px; }
+    .terms-fields summary { font-size:.88rem; font-weight:650; cursor:pointer; }
+    .terms-fields .fields { margin-top:10px; }
+    .terms-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:0; gap:12px; }
+    .terms-list div { border-bottom:1px solid var(--line); padding-bottom:6px; }
+    .terms-list dt { color:var(--muted); font-size:.8rem; }
+    .terms-list dd { margin:3px 0 0; font-weight:650; overflow-wrap:anywhere; }
     @media (max-width:760px) {
       .shell { width:calc(100% - 28px); }
       main { padding-top:26px; }
@@ -135,7 +142,7 @@
       </div>
       <p class="empty" id="empty-history">Payments you record will appear here.</p>
       <table class="history-table card-table" id="payment-table" aria-label="Payment history" hidden>
-        <thead><tr><th scope="col">Date and time</th><th scope="col">Loan</th><th scope="col">Amount paid</th><th scope="col">Source</th><th scope="col">Action</th></tr></thead>
+        <thead><tr><th scope="col">Date and time</th><th scope="col">Loan</th><th scope="col">Amount paid</th><th scope="col">Source</th><th scope="col">Bank status</th><th scope="col">Action</th></tr></thead>
         <tbody id="payments"></tbody>
       </table>
     </details>
@@ -152,11 +159,34 @@
         <label class="field">Balance as of <input name="balanceDate" type="date" aria-describedby="balance-date-hint"><span id="balance-date-hint" class="hint">Defaults to today when a balance changes.</span></label>
         <label class="field">Next due date <input name="dueDate" type="date"></label>
         <label class="field">Next instalment (₹) <input name="dueAmount" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+        <label class="field wide">Pay through <input name="intermediary" maxlength="100" placeholder="Optional"><span class="hint">Enter who receives your transfer and forwards it to the lender.</span></label>
+        <details class="terms-fields wide" id="loan-terms-fields">
+          <summary>Loan terms</summary>
+          <div class="fields">
+            <label class="field wide">Bank or lender <input name="lender" maxlength="100"></label>
+            <label class="field">Loan amount (₹) <input name="principal" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">Interest rate (%) <input name="rate" type="number" inputmode="decimal" min="0" max="100" step="0.01"></label>
+            <label class="field">Term (months) <input name="months" type="number" inputmode="numeric" min="1" max="1200" step="1"></label>
+            <label class="field">Monthly EMI (₹) <input name="emi" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">Total interest (₹) <input name="totalInterest" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">Total scheduled repayment (₹) <input name="scheduledTotal" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">Processing fee (₹) <input name="processingFee" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">Processing fee rate (%) <input name="processingFeeRate" type="number" inputmode="decimal" min="0" max="100" step="0.01"></label>
+            <label class="field">Amount disbursed (₹) <input name="disbursed" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+            <label class="field">First EMI month <input name="emiStart" type="month" placeholder="YYYY-MM"></label>
+            <label class="field">Last EMI month <input name="emiEnd" type="month" placeholder="YYYY-MM"></label>
+          </div>
+        </details>
         <label class="field wide">Notes <textarea name="note" maxlength="500" placeholder="Optional"></textarea></label>
       </div>
       <p class="error dialog-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="submit" class="primary">Save loan</button></div>
     </form>
+  </dialog>
+
+  <dialog id="terms-dialog" aria-labelledby="terms-title">
+    <div class="dialog-head"><h2 id="terms-title">Loan terms</h2><button type="button" data-close>Close</button></div>
+    <dl class="terms-list" id="loan-terms"></dl>
   </dialog>
 
   <dialog id="payment-dialog" aria-labelledby="payment-dialog-title">
@@ -168,6 +198,10 @@
         <label class="field">Payment date <input name="date" type="date" required></label>
         <label class="field">Source <input name="source" maxlength="100" placeholder="Optional"></label>
         <label class="field">Time <input name="time" type="time"></label>
+        <label class="field">Sent to intermediary <input name="via" maxlength="100" placeholder="Optional"></label>
+        <label class="field">Bank status <select name="bankStatus"><option value="">Awaiting confirmation</option><option value="forwarded">Forwarded to bank</option><option value="confirmed">Bank credit confirmed</option></select></label>
+        <label class="field" id="bank-date-field" hidden>Bank transfer date <input name="bankDate" type="date"></label>
+        <label class="field" id="bank-amount-field" hidden>Bank transfer amount (₹) <input name="bankAmount" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01"></label>
         <label class="field wide" id="payment-balance-field">Confirmed balance after payment (₹) <input name="balance" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" aria-describedby="payment-balance-hint"><span class="hint" id="payment-balance-hint">Optional. Use the balance confirmed by your lender. If you leave it blank, the recorded balance stays as it is.</span></label>
         <label class="field wide">Notes <textarea name="note" maxlength="500" placeholder="Optional"></textarea></label>
       </div>
@@ -181,7 +215,7 @@
       <div class="dialog-head"><h2 id="restore-title">Restore backup</h2><button type="button" data-close>Cancel</button></div>
       <p class="dialog-note" id="restore-summary"></p>
       <p class="error dialog-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button type="submit" class="primary">Restore backup</button></div>
+      <div class="dialog-actions"><button type="submit" name="mode" value="merge" class="primary">Add to tracker</button><button type="submit" name="mode" value="replace">Replace all entries</button></div>
     </form>
   </dialog>
 
@@ -194,11 +228,17 @@
     const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
     const calendar = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
     const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+    const monthFormatter = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const termMoneyFields = ['principal', 'emi', 'totalInterest', 'scheduledTotal', 'processingFee', 'disbursed'];
+    const termRateFields = ['rate', 'processingFeeRate'];
+    const termMonthFields = ['emiStart', 'emiEnd'];
+    const bankStatuses = ['', 'forwarded', 'confirmed'];
     const byId = id => document.getElementById(id);
     const setText = (id, value) => { byId(id).textContent = value; };
     const money = paise => currency.format(paise / 100);
     const dateText = date => calendar.format(new Date(date + 'T00:00:00Z'));
     const timeText = time => clock.format(new Date('2000-01-01T' + time + ':00Z'));
+    const monthText = month => monthFormatter.format(new Date(month + '-01T00:00:00Z'));
     const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
     function today() {
       const now = new Date();
@@ -218,14 +258,35 @@
     const validId = value => typeof value === 'string' && /^[\w-]{1,100}$/.test(value);
     const validText = (value, limit) => typeof value === 'string' && value.length <= limit;
     const optionalTime = value => value === '' || (typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
+    const optionalMonth = value => value === '' || (typeof value === 'string' && /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(value));
+    const optionalRate = value => value === null || (Number.isFinite(value) && value >= 0 && value <= 100);
+
+    function validateTerms(terms) {
+      if (terms === undefined) return true;
+      if (!terms || typeof terms !== 'object' || Array.isArray(terms)) return false;
+      return validText(terms.lender ?? '', 100) && termMoneyFields.every(field => optionalMoney(terms[field] ?? null)) &&
+        termRateFields.every(field => optionalRate(terms[field] ?? null)) && termMonthFields.every(field => optionalMonth(terms[field] ?? '')) &&
+        (terms.months == null || (Number.isInteger(terms.months) && terms.months >= 1 && terms.months <= 1200)) &&
+        (!terms.emiStart || !terms.emiEnd || terms.emiStart <= terms.emiEnd);
+    }
+
+    function validateBankPayment(payment) {
+      const status = payment.bankStatus ?? '';
+      const date = payment.bankDate ?? '';
+      const amount = payment.bankAmount ?? null;
+      return validText(payment.via ?? '', 100) && bankStatuses.includes(status) && optionalDate(date) && optionalMoney(amount) &&
+        (amount === null || amount > 0) && (!date || date >= payment.date) && (status !== '' || (!date && amount === null));
+    }
 
     function validate(data) {
       if (data?.version !== 1 || !Array.isArray(data.loans) || !Array.isArray(data.payments)) return false;
+      if (data.screenshotImports !== undefined && (!Array.isArray(data.screenshotImports) || !data.screenshotImports.every(validId))) return false;
       const loanIds = new Set();
       for (const loan of data.loans) {
         if (!loan || !validId(loan.id) || loanIds.has(loan.id) || !validText(loan.name, 100) || !loan.name.trim() ||
             !validText(loan.note, 500) || !optionalMoney(loan.balance) || !optionalMoney(loan.dueAmount) ||
-            !optionalDate(loan.dueDate) || (loan.balance === null ? loan.balanceDate !== '' : !validDate(loan.balanceDate))) return false;
+            !optionalDate(loan.dueDate) || (loan.balance === null ? loan.balanceDate !== '' : !validDate(loan.balanceDate)) ||
+            !validText(loan.intermediary ?? '', 100) || !validateTerms(loan.terms)) return false;
         loanIds.add(loan.id);
       }
       const paymentIds = new Set();
@@ -233,10 +294,57 @@
         if (!payment || !validId(payment.id) || paymentIds.has(payment.id) || !loanIds.has(payment.loanId) ||
             !validMoney(payment.amount) || payment.amount === 0 || !validDate(payment.date) || !validText(payment.note, 500) ||
             !validText(payment.source ?? '', 100) || !optionalTime(payment.time ?? '') ||
-            !validText(payment.referenceNote ?? '', 500)) return false;
+            !validText(payment.referenceNote ?? '', 500) || !validateBankPayment(payment)) return false;
         paymentIds.add(payment.id);
       }
       return true;
+    }
+
+    function fillBlankFields(current, incoming) {
+      const missing = Object.entries(incoming).filter(([field, value]) =>
+        (current[field] == null || current[field] === '') && value != null && value !== '');
+      return { ...current, ...Object.fromEntries(missing) };
+    }
+
+    function mergeRecords(current, incoming) {
+      const loans = [...current.loans];
+      const loanIds = new Map();
+      const normalName = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+      for (const source of incoming.loans) {
+        const sameName = loans.filter(loan => normalName(loan.name) === normalName(source.name));
+        const existing = loans.find(loan => loan.id === source.id) ?? (sameName.length === 1 ? sameName[0] : null);
+        if (!existing) {
+          loans.push(source);
+          loanIds.set(source.id, source.id);
+          continue;
+        }
+        loanIds.set(source.id, existing.id);
+        const merged = fillBlankFields(existing, source);
+        const terms = fillBlankFields(existing.terms ?? {}, source.terms ?? {});
+        merged.terms = validateTerms(terms) ? terms : existing.terms;
+        loans[loans.indexOf(existing)] = merged;
+      }
+
+      const payments = [...current.payments];
+      for (const source of incoming.payments) {
+        const loanId = loanIds.get(source.loanId);
+        const index = payments.findIndex(payment => payment.loanId === loanId &&
+          (payment.id === source.id || (payment.date === source.date && payment.amount === source.amount)));
+        if (index === -1) {
+          const id = payments.some(payment => payment.id === source.id) ? newId() : source.id;
+          payments.push({ ...source, id, loanId });
+          continue;
+        }
+        const existing = payments[index];
+        const merged = fillBlankFields(existing, source);
+        if (!validateBankPayment(merged)) {
+          for (const field of ['bankStatus', 'bankDate', 'bankAmount']) merged[field] = existing[field];
+        }
+        payments[index] = merged;
+      }
+
+      const screenshotImports = [...new Set([...(current.screenshotImports ?? []), ...(incoming.screenshotImports ?? [])])];
+      return { ...current, loans, payments, screenshotImports };
     }
 
     let state = defaults();
@@ -348,7 +456,10 @@
       const visible = selected ? state.payments.filter(payment => payment.loanId === selected) : state.payments;
       const total = visible.reduce((sum, payment) => sum + payment.amount, 0);
       setText('history-count', plural(state.payments.length, 'payment'));
-      setText('history-total', `${plural(visible.length, 'payment')} · ${money(total)} logged`);
+      const routed = visible.filter(payment => payment.via);
+      const confirmed = routed.filter(payment => payment.bankStatus === 'confirmed');
+      const routeSummary = routed.length ? ` · ${routed.length} sent via an intermediary · ${confirmed.length} marked bank-confirmed` : '';
+      setText('history-total', `${plural(visible.length, 'payment')} · ${money(total)} logged${routeSummary}`);
       byId('history-tools').hidden = !state.payments.length;
       byId('payment-table').hidden = !visible.length;
       byId('empty-history').hidden = !!visible.length;
@@ -362,6 +473,8 @@
       const row = element('tr');
       const name = element('td');
       name.append(element('div', loan.name, 'loan-title'));
+      if (loan.terms?.emi != null) name.append(element('span', `${money(loan.terms.emi)} monthly EMI`, 'sub'));
+      if (loan.intermediary) name.append(element('span', `Pay through ${loan.intermediary}`, 'sub'));
       if (loan.note) name.append(element('span', loan.note, 'sub'));
       const balance = element('td');
       balance.dataset.label = 'Remaining';
@@ -378,6 +491,9 @@
       else status.append(element('span', 'Open', 'pill'));
       const buttons = element('td');
       const actions = element('div', '', 'actions');
+      if (loan.intermediary || Object.values(loan.terms ?? {}).some(value => value != null && value !== '')) {
+        actions.append(action('Terms', `View terms for ${loan.name}`, () => openTerms(loan)));
+      }
       actions.append(action('Edit', `Edit ${loan.name}`, () => openLoan(loan)), action('Log payment', `Log payment for ${loan.name}`, () => openPayment(loan)));
       buttons.append(actions);
       row.append(name, balance, due, status, buttons);
@@ -395,23 +511,57 @@
       if (payment.referenceNote && payment.referenceNote !== payment.note) name.append(element('span', payment.referenceNote, 'sub'));
       const amount = element('td', money(payment.amount), 'amount');
       amount.dataset.label = 'Amount paid';
+      if (payment.via) amount.append(element('span', `Sent to ${payment.via}`, 'sub'));
       const source = element('td', payment.source || '—');
       source.dataset.label = 'Source';
+      const bank = element('td');
+      bank.dataset.label = 'Bank status';
+      if (payment.bankStatus === 'confirmed') bank.append(element('span', 'Credit confirmed', 'pill'));
+      else if (payment.bankStatus === 'forwarded') bank.append(element('span', 'Forwarded', 'pill'));
+      else if (payment.via) bank.append(element('span', 'Awaiting confirmation', 'pill pending'));
+      else bank.textContent = '—';
+      if (payment.bankDate) bank.append(element('span', dateText(payment.bankDate), 'sub'));
+      if (payment.bankAmount != null) bank.append(element('span', money(payment.bankAmount), 'sub'));
       const edit = element('td');
       edit.append(action('Edit', `Edit payment to ${loan.name} on ${dateText(payment.date)}`, () => openPayment(loan, payment)));
-      row.append(date, name, amount, source, edit);
+      row.append(date, name, amount, source, bank, edit);
       return row;
+    }
+
+    function openTerms(loan) {
+      const terms = loan.terms ?? {};
+      const fields = [
+        ['Bank or lender', terms.lender], ['Pay through', loan.intermediary],
+        ['Loan amount', terms.principal, money], ['Interest rate', terms.rate, value => `${value}%`],
+        ['Term', terms.months, value => plural(value, 'month')], ['Monthly EMI', terms.emi, money],
+        ['Total interest', terms.totalInterest, money], ['Total scheduled repayment', terms.scheduledTotal, money],
+        ['Processing fee', terms.processingFee, money], ['Processing fee rate', terms.processingFeeRate, value => `${value}%`],
+        ['Amount disbursed', terms.disbursed, money], ['First EMI month', terms.emiStart, monthText],
+        ['Last EMI month', terms.emiEnd, monthText]
+      ];
+      const rows = fields.filter(([, value]) => value != null && value !== '').map(([label, value, format]) => {
+        const row = element('div');
+        row.append(element('dt', label), element('dd', format ? format(value) : value));
+        return row;
+      });
+      setText('terms-title', `${loan.name} terms`);
+      byId('loan-terms').replaceChildren(...rows);
+      byId('terms-dialog').showModal();
     }
 
     function openLoan(loan = null) {
       editingLoanId = loan?.id ?? null;
       loanForm.reset();
+      byId('loan-terms-fields').open = false;
       formError(loanForm, '');
       setText('loan-dialog-title', loan ? 'Edit loan' : 'Add loan');
       loanForm.elements.balanceDate.max = today();
       if (loan) {
         for (const field of ['name', 'balanceDate', 'dueDate', 'note']) loanForm.elements[field].value = loan[field];
         for (const field of ['balance', 'dueAmount']) loanForm.elements[field].value = loan[field] === null ? '' : loan[field] / 100;
+        loanForm.elements.intermediary.value = loan.intermediary ?? '';
+        for (const field of ['lender', 'months', ...termRateFields, ...termMonthFields]) loanForm.elements[field].value = loan.terms?.[field] ?? '';
+        for (const field of termMoneyFields) loanForm.elements[field].value = loan.terms?.[field] == null ? '' : loan.terms[field] / 100;
       }
       loanDialog.showModal();
       loanForm.elements[loan ? 'balance' : 'name'].focus();
@@ -430,6 +580,11 @@
       paymentForm.elements.source.value = payment?.source ?? '';
       paymentForm.elements.time.value = payment?.time ?? '';
       paymentForm.elements.note.value = payment?.note ?? '';
+      paymentForm.elements.via.value = payment ? payment.via ?? '' : loan.intermediary ?? '';
+      paymentForm.elements.bankStatus.value = payment?.bankStatus ?? '';
+      paymentForm.elements.bankDate.value = payment?.bankDate ?? '';
+      paymentForm.elements.bankAmount.value = payment?.bankAmount == null ? '' : payment.bankAmount / 100;
+      updateBankFields();
       byId('payment-balance-field').hidden = !!payment;
       paymentForm.elements.balance.disabled = !!payment;
       paymentDialog.showModal();
@@ -441,8 +596,32 @@
       return value === null || value === '' ? null : Math.round(Number(value) * 100);
     }
 
+    function readTerms(data) {
+      const terms = { lender: data.get('lender').trim() };
+      for (const name of termMoneyFields) terms[name] = fieldMoney(data, name);
+      for (const name of ['months', ...termRateFields]) terms[name] = data.get(name) === '' ? null : Number(data.get(name));
+      for (const name of termMonthFields) terms[name] = data.get(name);
+      return terms;
+    }
+
+    function updateBankFields() {
+      const active = paymentForm.elements.bankStatus.value !== '';
+      byId('bank-date-field').hidden = !active;
+      byId('bank-amount-field').hidden = !active;
+      paymentForm.elements.bankDate.disabled = !active;
+      paymentForm.elements.bankAmount.disabled = !active;
+      paymentForm.elements.bankDate.min = paymentForm.elements.date.value;
+      paymentForm.elements.bankDate.max = today();
+    }
+
     byId('add-loan').addEventListener('click', () => openLoan());
     byId('history-filter').addEventListener('change', renderHistory);
+    paymentForm.elements.bankStatus.addEventListener('change', updateBankFields);
+    paymentForm.elements.date.addEventListener('change', updateBankFields);
+    loanForm.addEventListener('invalid', event => {
+      const details = event.target.closest('details');
+      if (details) details.open = true;
+    }, true);
     for (const button of document.querySelectorAll('[data-close]')) {
       button.addEventListener('click', () => button.closest('dialog').close());
     }
@@ -457,7 +636,16 @@
       let balanceDate = data.get('balanceDate');
       if (balance === null) balanceDate = '';
       else if (!balanceDate || (balance !== existing?.balance && balanceDate === existing?.balanceDate)) balanceDate = today();
-      const loan = { id: existing?.id ?? newId(), name, balance, balanceDate, dueDate: data.get('dueDate'), dueAmount: fieldMoney(data, 'dueAmount'), note: data.get('note').trim() };
+      const terms = readTerms(data);
+      if (!validateTerms(terms)) {
+        byId('loan-terms-fields').open = true;
+        return formError(loanForm, 'Check the loan terms. The last EMI month must be on or after the first EMI month.');
+      }
+      const loan = {
+        id: existing?.id ?? newId(), name, balance, balanceDate, dueDate: data.get('dueDate'),
+        dueAmount: fieldMoney(data, 'dueAmount'), note: data.get('note').trim(),
+        intermediary: data.get('intermediary').trim(), terms
+      };
       const loans = existing ? state.loans.map(item => item.id === loan.id ? loan : item) : [...state.loans, loan];
       if (save({ ...state, loans }, loanForm, `${name} saved.`)) loanDialog.close();
     });
@@ -470,7 +658,8 @@
       const existing = state.payments.find(payment => payment.id === editingPaymentId);
       const payment = {
         ...existing, id: editingPaymentId ?? newId(), loanId: loan.id, amount: fieldMoney(data, 'amount'), date: data.get('date'),
-        source: data.get('source').trim(), time: data.get('time'), note: data.get('note').trim()
+        source: data.get('source').trim(), time: data.get('time'), note: data.get('note').trim(),
+        via: data.get('via').trim(), bankStatus: data.get('bankStatus'), bankDate: data.get('bankDate') ?? '', bankAmount: fieldMoney(data, 'bankAmount')
       };
       const balance = fieldMoney(data, 'balance');
       if (balance !== null && loan.balanceDate && payment.date < loan.balanceDate) {
@@ -509,7 +698,7 @@
         const backup = JSON.parse(await file.text());
         if (!validate(backup)) throw new Error('Invalid backup');
         pendingBackup = backup;
-        setText('restore-summary', `This backup contains ${plural(backup.loans.length, 'loan')} and ${plural(backup.payments.length, 'payment')}. Restoring it replaces the current entries in this browser.`);
+        setText('restore-summary', `This backup contains ${plural(backup.loans.length, 'loan')} and ${plural(backup.payments.length, 'payment')}. Add it to keep existing entries, or replace all entries in this browser.`);
         formError(restoreForm, '');
         restoreDialog.showModal();
       } catch {
@@ -519,12 +708,15 @@
 
     restoreForm.addEventListener('submit', event => {
       event.preventDefault();
-      if (pendingBackup && save(pendingBackup, restoreForm, 'Backup restored.')) restoreDialog.close();
+      if (!pendingBackup) return;
+      const replace = event.submitter?.value === 'replace';
+      const next = replace ? pendingBackup : mergeRecords(state, pendingBackup);
+      if (save(next, restoreForm, replace ? 'Backup restored.' : 'Backup records added.')) restoreDialog.close();
     });
     restoreDialog.addEventListener('close', () => { pendingBackup = null; });
     window.addEventListener('storage', event => {
       if (event.key !== storageKey && event.key !== null) return;
-      if (loanDialog.open || paymentDialog.open || restoreDialog.open) return;
+      if (loanDialog.open || paymentDialog.open || restoreDialog.open || byId('terms-dialog').open) return;
       state = defaults();
       load();
       render();
