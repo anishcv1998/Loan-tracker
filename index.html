@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>My Loan Tracker</title>
+  <style>
+    :root { color-scheme:light; --ink:#192f26; --muted:#52645a; --paper:#f5f6ef; --card:#fffefa; --line:#dde4d9; --green:#215842; --dark:#183b2e; --soft:#e5efe2; --warn:#81500c; --warn-bg:#fff1d5; font-family:"Segoe UI",system-ui,sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); }
+    [hidden] { display:none!important; }
+    .shell { width:min(1120px,calc(100% - 56px)); margin-inline:auto; }
+    .topbar { background:var(--card); border-bottom:1px solid var(--line); }
+    .topbar .shell { min-height:66px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .brand { display:flex; align-items:center; gap:10px; font-size:.92rem; font-weight:700; }
+    .brand-mark { display:grid; place-items:center; width:31px; height:31px; border-radius:10px; background:var(--green); color:white; font-weight:650; }
+    .tools,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    button { min-height:40px; padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font:inherit; font-size:.86rem; font-weight:650; cursor:pointer; }
+    button:hover { background:var(--soft); }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:3px solid #42785c; outline-offset:3px; }
+    .primary { background:var(--green); border-color:var(--green); color:white; }
+    .primary:hover { background:var(--dark); }
+    main { padding:37px 0 30px; }
+    .heading { display:flex; justify-content:space-between; align-items:flex-end; gap:14px; margin-bottom:24px; }
+    h1,h2,p { margin:0; }
+    h1 { font-family:Georgia,serif; font-size:clamp(2.15rem,5vw,3.45rem); font-weight:400; letter-spacing:-.055em; line-height:1.08; }
+    .heading p,.section-head p { color:var(--muted); margin-top:7px; font-size:.92rem; }
+    .overview { display:grid; grid-template-columns:1.22fr 1fr 1fr; gap:12px; margin-bottom:31px; }
+    .metric { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:17px 20px; min-width:0; }
+    .metric:first-child { background:var(--dark); color:#fff; border-color:var(--dark); }
+    .metric-label { font-size:.8rem; font-weight:650; }
+    .metric-value { font-size:clamp(1.45rem,3vw,2rem); font-weight:650; letter-spacing:-.05em; margin:5px 0; line-height:1.15; overflow-wrap:anywhere; }
+    .metric-detail { color:var(--muted); font-size:.8rem; }
+    .metric:first-child .metric-detail { color:#d8e8dc; }
+    .section-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; margin-bottom:12px; }
+    h2 { font-size:1.25rem; letter-spacing:-.025em; }
+    .surface { background:var(--card); border:1px solid var(--line); border-radius:13px; overflow:hidden; }
+    table { border-collapse:collapse; width:100%; text-align:left; }
+    th { font-size:.78rem; font-weight:650; color:var(--muted); background:#edf1e9; }
+    td,th { padding:12px 15px; }
+    td { border-top:1px solid var(--line); font-size:.89rem; }
+    .loan-title { font-weight:700; overflow-wrap:anywhere; }
+    .sub { display:block; margin-top:4px; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
+    .amount { font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
+    .pill { display:inline-block; border-radius:30px; padding:4px 9px; background:var(--soft); color:#24573d; font-size:.74rem; font-weight:650; }
+    .pill.pending,.pill.late { color:var(--warn); background:var(--warn-bg); }
+    td .actions { justify-content:flex-end; }
+    td button { padding:6px 10px; min-height:35px; font-size:.79rem; }
+    .history { margin-top:26px; }
+    .history summary { display:flex; justify-content:space-between; align-items:center; gap:12px; cursor:pointer; padding:14px 16px; font-weight:650; }
+    .history summary::after { content:"+"; font-size:1.15rem; }
+    .history[open] summary::after { content:"−"; }
+    .history-count { color:var(--muted); font-weight:400; margin-left:auto; font-size:.84rem; }
+    .history-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:9px 14px; border-top:1px solid var(--line); }
+    .history-tools label { display:flex; align-items:center; gap:8px; min-width:0; font-size:.83rem; font-weight:650; }
+    .history-tools select { width:auto; max-width:min(52vw,260px); min-height:34px; }
+    .history-total { color:var(--muted); font-size:.83rem; }
+    .empty { color:var(--muted); padding:13px 16px; border-top:1px solid var(--line); font-size:.86rem; }
+    .footnote { color:var(--muted); margin-top:16px; font-size:.8rem; line-height:1.5; }
+    .feedback { background:var(--soft); border:1px solid var(--line); border-radius:8px; margin-top:14px; padding:9px 12px; font-size:.85rem; overflow-wrap:anywhere; }
+    .error { color:#8e261d; background:#fff1ec; border:1px solid #f0d2c7; border-radius:8px; padding:9px 12px; font-size:.86rem; line-height:1.4; }
+    dialog { width:min(520px,calc(100% - 28px)); max-height:calc(100% - 28px); border:1px solid var(--line); border-radius:16px; padding:21px; background:var(--card); color:var(--ink); }
+    dialog::backdrop { background:#192f2688; }
+    .dialog-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+    .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .field { display:grid; align-content:start; gap:5px; font-size:.84rem; font-weight:650; min-width:0; }
+    .wide { grid-column:1 / -1; }
+    input,select,textarea { border:1px solid #b6c5b8; border-radius:7px; color:var(--ink); background:#fff; padding:8px 9px; min-height:40px; width:100%; font:inherit; font-weight:400; }
+    textarea { min-height:62px; resize:vertical; }
+    .hint { color:var(--muted); font-size:.76rem; font-weight:400; line-height:1.4; }
+    .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+    .dialog-note { font-size:.9rem; margin-bottom:13px; color:var(--muted); line-height:1.45; }
+    .dialog-error { margin-top:12px; }
+    @media (max-width:760px) {
+      .shell { width:calc(100% - 28px); }
+      main { padding-top:26px; }
+      .card-table thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+      .card-table,.card-table tbody { display:block; }
+      .card-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px 14px; }
+      .card-table tr + tr { border-top:1px solid var(--line); }
+      .card-table td { padding:0; border:0; }
+      .card-table td:first-child,.card-table td:last-child { grid-column:1 / -1; }
+      .card-table td[data-label]::before { content:attr(data-label); display:block; margin-bottom:4px; font-size:.73rem; color:var(--muted); }
+      .card-table td .actions { justify-content:flex-start; }
+      .history-table td, .history-table th { padding:10px 8px; }
+      .history-table td { font-size:.8rem; }
+    }
+    @media (max-width:530px) {
+      .overview { grid-template-columns:1fr 1fr; gap:8px; margin-bottom:24px; }
+      .metric { padding:12px; }
+      .metric:first-child { grid-column:1 / -1; }
+      .heading { align-items:flex-start; flex-direction:column; margin-bottom:17px; }
+      .topbar button { min-height:36px; padding:6px 8px; font-size:.77rem; }
+      .section-head { align-items:flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">₹</span> Loan Tracker</div>
+      <div class="tools">
+        <button type="button" id="export-backup">Export backup</button>
+        <button type="button" id="choose-backup">Restore</button>
+        <input type="file" id="import-backup" accept=".json,application/json" hidden aria-label="Backup file">
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="heading">
+      <div><h1>My loan overview</h1><p>Track balances, due dates and payments in rupees.</p></div>
+      <button type="button" id="add-loan" class="primary">+ Add loan</button>
+    </div>
+    <div class="overview" aria-label="Loan totals">
+      <section class="metric"><p class="metric-label" id="balance-label">Outstanding balance</p><p class="metric-value" id="known-balance">—</p><p class="metric-detail" id="balance-detail"></p></section>
+      <section class="metric"><p class="metric-label" id="due-label">Next due on your list</p><p class="metric-value" id="next-due">—</p><p class="metric-detail" id="due-detail"></p></section>
+      <section class="metric"><p class="metric-label">Payments logged</p><p class="metric-value" id="paid-total">₹0</p><p class="metric-detail" id="paid-detail"></p></section>
+    </div>
+    <section aria-labelledby="loans-heading">
+      <div class="section-head"><h2 id="loans-heading">Your loans</h2><p id="loan-instruction">Use Edit to enter the latest confirmed balance and due date.</p></div>
+      <div class="surface">
+        <table class="card-table" id="loans-table" aria-label="Your loans">
+          <thead><tr><th scope="col">Loan</th><th scope="col">Remaining</th><th scope="col">Next due</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="loans"></tbody>
+        </table>
+        <p class="empty" id="empty-loans" hidden>Add a loan to start tracking.</p>
+      </div>
+    </section>
+    <details class="surface history" id="history" open>
+      <summary>Payment history <span class="history-count" id="history-count"></span></summary>
+      <div class="history-tools" id="history-tools" hidden>
+        <label>Loan <select id="history-filter"><option value="">All loans</option></select></label>
+        <p class="history-total" id="history-total" aria-live="polite"></p>
+      </div>
+      <p class="empty" id="empty-history">Payments you record will appear here.</p>
+      <table class="history-table card-table" id="payment-table" aria-label="Payment history" hidden>
+        <thead><tr><th scope="col">Date and time</th><th scope="col">Loan</th><th scope="col">Amount paid</th><th scope="col">Source</th><th scope="col">Action</th></tr></thead>
+        <tbody id="payments"></tbody>
+      </table>
+    </details>
+    <p class="feedback" id="feedback" role="status" hidden></p>
+    <p class="footnote">Your entries are saved in this browser. Export a backup to keep a copy or move your data to another browser.</p>
+  </main>
+
+  <dialog id="loan-dialog" aria-labelledby="loan-dialog-title">
+    <form id="loan-form">
+      <div class="dialog-head"><h2 id="loan-dialog-title">Add loan</h2><button type="button" data-close>Cancel</button></div>
+      <div class="fields">
+        <label class="field wide">Loan or lender name <input name="name" maxlength="100" required></label>
+        <label class="field">Current outstanding (₹) <input name="balance" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" aria-describedby="balance-hint"><span id="balance-hint" class="hint">Leave blank if unknown. Enter 0 if fully paid.</span></label>
+        <label class="field">Balance as of <input name="balanceDate" type="date" aria-describedby="balance-date-hint"><span id="balance-date-hint" class="hint">Defaults to today when a balance changes.</span></label>
+        <label class="field">Next due date <input name="dueDate" type="date"></label>
+        <label class="field">Next instalment (₹) <input name="dueAmount" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
+        <label class="field wide">Notes <textarea name="note" maxlength="500" placeholder="Optional"></textarea></label>
+      </div>
+      <p class="error dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Save loan</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="payment-dialog" aria-labelledby="payment-dialog-title">
+    <form id="payment-form">
+      <div class="dialog-head"><h2 id="payment-dialog-title">Log payment</h2><button type="button" data-close>Cancel</button></div>
+      <p class="dialog-note" id="payment-loan-name"></p>
+      <div class="fields">
+        <label class="field">Amount paid (₹) <input name="amount" type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required></label>
+        <label class="field">Payment date <input name="date" type="date" required></label>
+        <label class="field">Source <input name="source" maxlength="100" placeholder="Optional"></label>
+        <label class="field">Time <input name="time" type="time"></label>
+        <label class="field wide" id="payment-balance-field">Confirmed balance after payment (₹) <input name="balance" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" aria-describedby="payment-balance-hint"><span class="hint" id="payment-balance-hint">Optional. Use the balance confirmed by your lender. If you leave it blank, the recorded balance stays as it is.</span></label>
+        <label class="field wide">Notes <textarea name="note" maxlength="500" placeholder="Optional"></textarea></label>
+      </div>
+      <p class="error dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Save payment</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="restore-dialog" aria-labelledby="restore-title">
+    <form id="restore-form">
+      <div class="dialog-head"><h2 id="restore-title">Restore backup</h2><button type="button" data-close>Cancel</button></div>
+      <p class="dialog-note" id="restore-summary"></p>
+      <p class="error dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="submit" class="primary">Restore backup</button></div>
+    </form>
+  </dialog>
+
+  <script>
+    'use strict';
+
+    const storageKey = 'my-loan-tracker-data-v1';
+    const maxPaise = 999999999999;
+    const defaults = () => ({ version: 1, loans: [], payments: [] });
+    const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const calendar = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+    const byId = id => document.getElementById(id);
+    const setText = (id, value) => { byId(id).textContent = value; };
+    const money = paise => currency.format(paise / 100);
+    const dateText = date => calendar.format(new Date(date + 'T00:00:00Z'));
+    const timeText = time => clock.format(new Date('2000-01-01T' + time + ':00Z'));
+    const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+    function today() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    function newId() {
+      return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    }
+    function validDate(value) {
+      if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(value + 'T00:00:00Z');
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    }
+    const optionalDate = value => value === '' || validDate(value);
+    const validMoney = value => Number.isSafeInteger(value) && value >= 0 && value <= maxPaise;
+    const optionalMoney = value => value === null || validMoney(value);
+    const validId = value => typeof value === 'string' && /^[\w-]{1,100}$/.test(value);
+    const validText = (value, limit) => typeof value === 'string' && value.length <= limit;
+    const optionalTime = value => value === '' || (typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value));
+
+    function validate(data) {
+      if (data?.version !== 1 || !Array.isArray(data.loans) || !Array.isArray(data.payments)) return false;
+      const loanIds = new Set();
+      for (const loan of data.loans) {
+        if (!loan || !validId(loan.id) || loanIds.has(loan.id) || !validText(loan.name, 100) || !loan.name.trim() ||
+            !validText(loan.note, 500) || !optionalMoney(loan.balance) || !optionalMoney(loan.dueAmount) ||
+            !optionalDate(loan.dueDate) || (loan.balance === null ? loan.balanceDate !== '' : !validDate(loan.balanceDate))) return false;
+        loanIds.add(loan.id);
+      }
+      const paymentIds = new Set();
+      for (const payment of data.payments) {
+        if (!payment || !validId(payment.id) || paymentIds.has(payment.id) || !loanIds.has(payment.loanId) ||
+            !validMoney(payment.amount) || payment.amount === 0 || !validDate(payment.date) || !validText(payment.note, 500) ||
+            !validText(payment.source ?? '', 100) || !optionalTime(payment.time ?? '') ||
+            !validText(payment.referenceNote ?? '', 500)) return false;
+        paymentIds.add(payment.id);
+      }
+      return true;
+    }
+
+    let state = defaults();
+    let storedSource = null;
+    let editingLoanId = null;
+    let paymentLoanId = null;
+    let editingPaymentId = null;
+    let pendingBackup = null;
+    const loanDialog = byId('loan-dialog');
+    const paymentDialog = byId('payment-dialog');
+    const restoreDialog = byId('restore-dialog');
+    const loanForm = byId('loan-form');
+    const paymentForm = byId('payment-form');
+    const restoreForm = byId('restore-form');
+
+    function load() {
+      try {
+        storedSource = localStorage.getItem(storageKey);
+        if (storedSource === null) return;
+        const saved = JSON.parse(storedSource);
+        if (!validate(saved)) throw new Error('Invalid data');
+        state = saved;
+      } catch {
+        notify('Saved data could not be read. Restore a backup if one is available.', true);
+      }
+    }
+
+    function notify(message, error = false) {
+      const feedback = byId('feedback');
+      feedback.textContent = message;
+      feedback.classList.toggle('error', error);
+      feedback.hidden = false;
+    }
+
+    function formError(form, message) {
+      const output = form.querySelector('.dialog-error');
+      output.textContent = message;
+      output.hidden = !message;
+    }
+
+    function save(next, form, message) {
+      if (!validate(next)) {
+        formError(form, 'Check the dates and amounts, then try again.');
+        return false;
+      }
+      try {
+        if (localStorage.getItem(storageKey) !== storedSource) {
+          formError(form, 'This tracker changed in another tab. Reload this page and try again.');
+          return false;
+        }
+        const serialized = JSON.stringify(next);
+        localStorage.setItem(storageKey, serialized);
+        storedSource = serialized;
+      } catch {
+        formError(form, 'The browser could not save your changes. Check that local storage is available.');
+        return false;
+      }
+      state = next;
+      render();
+      notify(message);
+      return true;
+    }
+
+    function element(tag, content = '', className = '') {
+      const node = document.createElement(tag);
+      node.textContent = content;
+      node.className = className;
+      return node;
+    }
+
+    function action(label, accessibleName, callback) {
+      const button = element('button', label);
+      button.type = 'button';
+      button.setAttribute('aria-label', accessibleName);
+      button.addEventListener('click', callback);
+      return button;
+    }
+
+    function render() {
+      const recorded = state.loans.filter(loan => loan.balance !== null);
+      const unknownCount = state.loans.length - recorded.length;
+      const unpaidDated = state.loans.filter(loan => loan.balance !== 0 && loan.dueDate)
+        .sort((first, second) => first.dueDate.localeCompare(second.dueDate));
+      const overdue = unpaidDated.filter(loan => loan.dueDate < today());
+      const upcoming = unpaidDated.find(loan => loan.dueDate >= today());
+      const next = upcoming ?? overdue[0];
+      const paymentTotal = state.payments.reduce((sum, payment) => sum + payment.amount, 0);
+      setText('balance-label', unknownCount ? 'Known outstanding balance' : 'Outstanding balance');
+      setText('known-balance', recorded.length ? money(recorded.reduce((sum, loan) => sum + loan.balance, 0)) : '—');
+      setText('balance-detail', unknownCount ? `${plural(unknownCount, 'balance')} to confirm` : `${plural(recorded.length, 'balance')} recorded`);
+      setText('due-label', !upcoming && overdue.length ? 'Oldest overdue date' : 'Next due on your list');
+      setText('next-due', next ? dateText(next.dueDate) : '—');
+      const overdueText = overdue.length ? ` · ${overdue.length} overdue` : '';
+      setText('due-detail', next ? `${next.name}${overdueText}` : 'No due dates entered');
+      setText('paid-total', money(paymentTotal));
+      setText('paid-detail', state.payments.length ? plural(state.payments.length, 'payment') : 'No payments recorded');
+      byId('loans-table').hidden = !state.loans.length;
+      byId('empty-loans').hidden = !!state.loans.length;
+      byId('loans').replaceChildren(...state.loans.map(loanRow));
+      const filter = byId('history-filter');
+      const selected = filter.value;
+      filter.replaceChildren(new Option('All loans', ''), ...state.loans.map(loan => new Option(loan.name, loan.id)));
+      filter.value = state.loans.some(loan => loan.id === selected) ? selected : '';
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const selected = byId('history-filter').value;
+      const visible = selected ? state.payments.filter(payment => payment.loanId === selected) : state.payments;
+      const total = visible.reduce((sum, payment) => sum + payment.amount, 0);
+      setText('history-count', plural(state.payments.length, 'payment'));
+      setText('history-total', `${plural(visible.length, 'payment')} · ${money(total)} logged`);
+      byId('history-tools').hidden = !state.payments.length;
+      byId('payment-table').hidden = !visible.length;
+      byId('empty-history').hidden = !!visible.length;
+      setText('empty-history', selected ? 'No payments recorded for this loan.' : 'Payments you record will appear here.');
+      const ordered = [...visible].reverse().sort((first, second) =>
+        second.date.localeCompare(first.date) || (second.time ?? '').localeCompare(first.time ?? ''));
+      byId('payments').replaceChildren(...ordered.map(paymentRow));
+    }
+
+    function loanRow(loan) {
+      const row = element('tr');
+      const name = element('td');
+      name.append(element('div', loan.name, 'loan-title'));
+      if (loan.note) name.append(element('span', loan.note, 'sub'));
+      const balance = element('td');
+      balance.dataset.label = 'Remaining';
+      balance.append(element('span', loan.balance === null ? '—' : money(loan.balance), 'amount'));
+      if (loan.balanceDate) balance.append(element('span', `As of ${dateText(loan.balanceDate)}`, 'sub'));
+      const due = element('td', loan.balance !== 0 && loan.dueDate ? dateText(loan.dueDate) : '—');
+      due.dataset.label = 'Next due';
+      if (loan.balance !== 0 && loan.dueAmount !== null) due.append(element('span', money(loan.dueAmount), 'sub'));
+      const status = element('td');
+      status.dataset.label = 'Status';
+      if (loan.balance === 0) status.append(element('span', 'Paid off', 'pill'));
+      else if (loan.dueDate && loan.dueDate < today()) status.append(element('span', 'Overdue date', 'pill late'));
+      else if (loan.balance === null) status.append(element('span', 'Confirm balance', 'pill pending'));
+      else status.append(element('span', 'Open', 'pill'));
+      const buttons = element('td');
+      const actions = element('div', '', 'actions');
+      actions.append(action('Edit', `Edit ${loan.name}`, () => openLoan(loan)), action('Log payment', `Log payment for ${loan.name}`, () => openPayment(loan)));
+      buttons.append(actions);
+      row.append(name, balance, due, status, buttons);
+      return row;
+    }
+
+    function paymentRow(payment) {
+      const loan = state.loans.find(candidate => candidate.id === payment.loanId);
+      const row = element('tr');
+      const date = element('td', dateText(payment.date));
+      if (payment.time) date.append(element('span', timeText(payment.time), 'sub'));
+      const name = element('td', loan.name);
+      name.dataset.label = 'Loan';
+      if (payment.note) name.append(element('span', payment.note, 'sub'));
+      if (payment.referenceNote && payment.referenceNote !== payment.note) name.append(element('span', payment.referenceNote, 'sub'));
+      const amount = element('td', money(payment.amount), 'amount');
+      amount.dataset.label = 'Amount paid';
+      const source = element('td', payment.source || '—');
+      source.dataset.label = 'Source';
+      const edit = element('td');
+      edit.append(action('Edit', `Edit payment to ${loan.name} on ${dateText(payment.date)}`, () => openPayment(loan, payment)));
+      row.append(date, name, amount, source, edit);
+      return row;
+    }
+
+    function openLoan(loan = null) {
+      editingLoanId = loan?.id ?? null;
+      loanForm.reset();
+      formError(loanForm, '');
+      setText('loan-dialog-title', loan ? 'Edit loan' : 'Add loan');
+      loanForm.elements.balanceDate.max = today();
+      if (loan) {
+        for (const field of ['name', 'balanceDate', 'dueDate', 'note']) loanForm.elements[field].value = loan[field];
+        for (const field of ['balance', 'dueAmount']) loanForm.elements[field].value = loan[field] === null ? '' : loan[field] / 100;
+      }
+      loanDialog.showModal();
+      loanForm.elements[loan ? 'balance' : 'name'].focus();
+    }
+
+    function openPayment(loan, payment = null) {
+      paymentLoanId = loan.id;
+      editingPaymentId = payment?.id ?? null;
+      paymentForm.reset();
+      formError(paymentForm, '');
+      setText('payment-loan-name', payment ? `${loan.name}. Use Edit on the loan to correct its current balance.` : loan.name);
+      setText('payment-dialog-title', payment ? 'Edit payment' : 'Log payment');
+      paymentForm.elements.date.max = today();
+      paymentForm.elements.date.value = payment?.date ?? today();
+      paymentForm.elements.amount.value = payment ? payment.amount / 100 : '';
+      paymentForm.elements.source.value = payment?.source ?? '';
+      paymentForm.elements.time.value = payment?.time ?? '';
+      paymentForm.elements.note.value = payment?.note ?? '';
+      byId('payment-balance-field').hidden = !!payment;
+      paymentForm.elements.balance.disabled = !!payment;
+      paymentDialog.showModal();
+      paymentForm.elements.amount.focus();
+    }
+
+    function fieldMoney(data, name) {
+      const value = data.get(name);
+      return value === null || value === '' ? null : Math.round(Number(value) * 100);
+    }
+
+    byId('add-loan').addEventListener('click', () => openLoan());
+    byId('history-filter').addEventListener('change', renderHistory);
+    for (const button of document.querySelectorAll('[data-close]')) {
+      button.addEventListener('click', () => button.closest('dialog').close());
+    }
+
+    loanForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const data = new FormData(loanForm);
+      const existing = state.loans.find(loan => loan.id === editingLoanId);
+      const balance = fieldMoney(data, 'balance');
+      const name = data.get('name').trim();
+      if (!name) return formError(loanForm, 'Enter a loan or lender name.');
+      let balanceDate = data.get('balanceDate');
+      if (balance === null) balanceDate = '';
+      else if (!balanceDate || (balance !== existing?.balance && balanceDate === existing?.balanceDate)) balanceDate = today();
+      const loan = { id: existing?.id ?? newId(), name, balance, balanceDate, dueDate: data.get('dueDate'), dueAmount: fieldMoney(data, 'dueAmount'), note: data.get('note').trim() };
+      const loans = existing ? state.loans.map(item => item.id === loan.id ? loan : item) : [...state.loans, loan];
+      if (save({ ...state, loans }, loanForm, `${name} saved.`)) loanDialog.close();
+    });
+
+    paymentForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const loan = state.loans.find(item => item.id === paymentLoanId);
+      if (!loan) return formError(paymentForm, 'This loan could not be found.');
+      const data = new FormData(paymentForm);
+      const existing = state.payments.find(payment => payment.id === editingPaymentId);
+      const payment = {
+        ...existing, id: editingPaymentId ?? newId(), loanId: loan.id, amount: fieldMoney(data, 'amount'), date: data.get('date'),
+        source: data.get('source').trim(), time: data.get('time'), note: data.get('note').trim()
+      };
+      const balance = fieldMoney(data, 'balance');
+      if (balance !== null && loan.balanceDate && payment.date < loan.balanceDate) {
+        return formError(paymentForm, 'This payment is older than the recorded balance. Clear the balance field to log it, or update the balance in Edit loan.');
+      }
+      const loans = balance === null ? state.loans : state.loans.map(item => item.id === loan.id ? { ...item, balance, balanceDate: payment.date } : item);
+      const payments = editingPaymentId ? state.payments.map(item => item.id === payment.id ? payment : item) : [...state.payments, payment];
+      if (save({ ...state, loans, payments }, paymentForm, editingPaymentId ? 'Payment updated.' : 'Payment logged. Update the next due date in Edit if it has changed.')) {
+        paymentDialog.close();
+        if (byId('history-filter').value) {
+          byId('history-filter').value = loan.id;
+          renderHistory();
+        }
+        byId('history').open = true;
+      }
+    });
+
+    byId('export-backup').addEventListener('click', () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+      const link = element('a');
+      link.href = url;
+      link.download = `loan-tracker-backup-${today()}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    const backupInput = byId('import-backup');
+    byId('choose-backup').addEventListener('click', () => backupInput.click());
+    backupInput.addEventListener('change', async () => {
+      const file = backupInput.files[0];
+      backupInput.value = '';
+      if (!file) return;
+      try {
+        const backup = JSON.parse(await file.text());
+        if (!validate(backup)) throw new Error('Invalid backup');
+        pendingBackup = backup;
+        setText('restore-summary', `This backup contains ${plural(backup.loans.length, 'loan')} and ${plural(backup.payments.length, 'payment')}. Restoring it replaces the current entries in this browser.`);
+        formError(restoreForm, '');
+        restoreDialog.showModal();
+      } catch {
+        notify('This file could not be read as a Loan Tracker backup.', true);
+      }
+    });
+
+    restoreForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (pendingBackup && save(pendingBackup, restoreForm, 'Backup restored.')) restoreDialog.close();
+    });
+    restoreDialog.addEventListener('close', () => { pendingBackup = null; });
+    window.addEventListener('storage', event => {
+      if (event.key !== storageKey && event.key !== null) return;
+      if (loanDialog.open || paymentDialog.open || restoreDialog.open) return;
+      state = defaults();
+      load();
+      render();
+    });
+    load();
+    render();
+  </script>
+</body>
+</html>
