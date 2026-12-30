@@ -151,7 +151,7 @@
       </table>
     </details>
     <p class="feedback" id="feedback" role="status" hidden></p>
-    <p class="footnote">Your entries are saved in this browser. Export a backup to keep a copy or move your data to another browser.</p>
+    <p class="footnote">Your entries are saved for this account in this browser. Export a backup to keep a copy or move your data to another browser.</p>
   </main>
 
   <dialog id="loan-dialog" aria-labelledby="loan-dialog-title">
@@ -226,7 +226,7 @@
   <script>
     'use strict';
 
-    const storageKey = 'my-loan-tracker-data-v1';
+    const storageKey = 'my-loan-tracker-account-v1:__TRACKER_ACCOUNT_ID__';
     const maxPaise = 999999999999;
     const defaults = () => ({ version: 1, loans: [], payments: [] });
     const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });

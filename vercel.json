@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
-  "functions": {
-    "api/tracker.js": { "includeFiles": "views/**" }
-  },
+  "functions": { "api/tracker.js": { "includeFiles": "views/**" } },
   "rewrites": [
     { "source": "/", "destination": "/api/tracker" },
-    { "source": "/index.html", "destination": "/api/tracker" }
+    { "source": "/index.html", "destination": "/api/tracker" },
+    { "source": "/signup", "destination": "/api/tracker?view=signup" },
+    { "source": "/reset-password", "destination": "/api/tracker?view=reset" }
   ]
 }
