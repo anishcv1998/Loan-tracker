@@ -168,13 +168,16 @@ async function syncTracker(req, res, key, origin) {
   }
   const result = await fetch(endpoint, options);
   const document = await result.json();
-  if (req.method === 'GET' && result.status === 404 && !/database.*(?:does not exist|not found)/i.test(document.error?.message ?? '')) {
+  if (req.method === 'GET' && result.status === 404 && /^(?:The )?Document\b/i.test(document.error?.message ?? '')) {
     return sendJson(res, 200, { revision: null, data: null });
   }
   if (req.method === 'POST' && ['ALREADY_EXISTS', 'FAILED_PRECONDITION', 'ABORTED', 'NOT_FOUND'].includes(document.error?.status)) {
     return sendJson(res, 409, { error: 'conflict' });
   }
-  if (!result.ok) return sendJson(res, 503, { error: 'unavailable' });
+  if (!result.ok) {
+    console.warn('Firestore tracker sync failed', { method: req.method, status: result.status, code: document.error?.status });
+    return sendJson(res, 503, { error: 'unavailable' });
+  }
   if (req.method === 'POST') return sendJson(res, 200, { revision: document.updateTime });
   return sendJson(res, 200, { revision: document.updateTime, data: JSON.parse(document.fields.payload.stringValue) });
 }
