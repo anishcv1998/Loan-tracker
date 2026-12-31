@@ -5,6 +5,8 @@ const { join } = require('node:path');
 
 const cookieName = '__Host-loan_account';
 const cookieOptions = 'Path=/; HttpOnly; Secure; SameSite=Strict';
+const firestoreProject = process.env.FIREBASE_PROJECT_ID || 'loan-tracker-46430';
+const maxSnapshotBytes = 750000;
 const viewFile = name => readFileSync(join(__dirname, '..', 'views', name), 'utf8');
 const views = {
   login: {
@@ -127,6 +129,56 @@ async function updateProfile(req, res, key, value) {
   return redirect(res, result.data ? '/?profile=saved' : '/?profile=error');
 }
 
+function sendJson(res, status, value) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  return res.end(JSON.stringify(value));
+}
+
+async function syncTracker(req, res, key, origin) {
+  if (!['GET', 'POST'].includes(req.method)) return sendJson(res, 405, { error: 'method' });
+  if (req.method === 'POST' && req.headers.origin !== origin) return sendJson(res, 403, { error: 'origin' });
+  const token = sessionToken(req);
+  if (!token) return sendJson(res, 401, { error: 'sign-in' });
+  const auth = await firebase(key, 'lookup', { idToken: token });
+  const user = auth.data?.users?.[0];
+  if (auth.status >= 500) return sendJson(res, 503, { error: 'unavailable' });
+  if (!user?.emailVerified || !/^[A-Za-z0-9_-]{1,128}$/.test(user.localId ?? '')) {
+    return sendJson(res, 401, { error: 'sign-in' });
+  }
+  const endpoint = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestoreProject)}/databases/(default)/documents/trackerAccounts/${user.localId}`);
+  const options = { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(8000) };
+  if (req.method === 'POST') {
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return sendJson(res, 415, { error: 'format' });
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    const revision = body?.revision;
+    const snapshot = body?.data;
+    if (revision !== null && (typeof revision !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(revision))) {
+      return sendJson(res, 400, { error: 'revision' });
+    }
+    if (snapshot?.version !== 1 || !Array.isArray(snapshot.loans) || !Array.isArray(snapshot.payments)) {
+      return sendJson(res, 400, { error: 'format' });
+    }
+    const payload = JSON.stringify(snapshot);
+    if (Buffer.byteLength(payload, 'utf8') > maxSnapshotBytes) return sendJson(res, 413, { error: 'size' });
+    endpoint.searchParams.set(revision === null ? 'currentDocument.exists' : 'currentDocument.updateTime', revision ?? 'false');
+    options.method = 'PATCH';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify({ fields: { payload: { stringValue: payload } } });
+  }
+  const result = await fetch(endpoint, options);
+  const document = await result.json();
+  if (req.method === 'GET' && result.status === 404 && !/database.*(?:does not exist|not found)/i.test(document.error?.message ?? '')) {
+    return sendJson(res, 200, { revision: null, data: null });
+  }
+  if (req.method === 'POST' && ['ALREADY_EXISTS', 'FAILED_PRECONDITION', 'ABORTED', 'NOT_FOUND'].includes(document.error?.status)) {
+    return sendJson(res, 409, { error: 'conflict' });
+  }
+  if (!result.ok) return sendJson(res, 503, { error: 'unavailable' });
+  if (req.method === 'POST') return sendJson(res, 200, { revision: document.updateTime });
+  return sendJson(res, 200, { revision: document.updateTime, data: JSON.parse(document.fields.payload.stringValue) });
+}
+
 async function handlePost(req, res, key, origin) {
   if (req.headers.origin !== origin) {
     res.statusCode = 403;
@@ -203,13 +255,15 @@ module.exports = async function tracker(req, res) {
   const view = viewForRequest(req, origin);
   const key = process.env.FIREBASE_WEB_API_KEY;
   if (!key) return unavailable(res, view);
+  const synchronization = new URL(req.url, origin).searchParams.get('view') === 'sync';
   try {
+    if (synchronization) return await syncTracker(req, res, key, origin);
     if (req.method === 'GET' || req.method === 'HEAD') return await handleGet(req, res, key, view, origin);
     if (req.method === 'POST') return await handlePost(req, res, key, origin);
     res.statusCode = 405;
     res.setHeader('Allow', 'GET, HEAD, POST');
     res.end();
   } catch {
-    return unavailable(res, view);
+    return synchronization ? sendJson(res, 503, { error: 'unavailable' }) : unavailable(res, view);
   }
 };
