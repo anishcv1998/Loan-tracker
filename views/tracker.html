@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'">
   <title>My Loan Tracker</title>
   <style>
     :root { color-scheme:light; --ink:#192f26; --muted:#52645a; --paper:#f5f6ef; --card:#fffefa; --line:#dde4d9; --green:#215842; --dark:#183b2e; --soft:#e5efe2; --warn:#81500c; --warn-bg:#fff1d5; font-family:"Segoe UI",system-ui,sans-serif; }
@@ -71,6 +71,9 @@
     .history-total { color:var(--muted); font-size:.83rem; }
     .empty { color:var(--muted); padding:13px 16px; border-top:1px solid var(--line); font-size:.86rem; }
     .footnote { color:var(--muted); margin-top:16px; font-size:.8rem; line-height:1.5; }
+    .sync-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:-8px 0 20px; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+    .sync-bar p { color:var(--muted); font-size:.84rem; }
+    .sync-bar button { min-height:33px; padding:5px 9px; font-size:.8rem; }
     .feedback { background:var(--soft); border:1px solid var(--line); border-radius:8px; margin-top:14px; padding:9px 12px; font-size:.85rem; overflow-wrap:anywhere; }
     .error { color:#8e261d; background:#fff1ec; border:1px solid #f0d2c7; border-radius:8px; padding:9px 12px; font-size:.86rem; line-height:1.4; }
     dialog { width:min(520px,calc(100% - 28px)); max-height:calc(100% - 28px); border:1px solid var(--line); border-radius:16px; padding:21px; background:var(--card); color:var(--ink); }
@@ -161,6 +164,10 @@
   </header>
   <main class="shell">
     __PROFILE_MESSAGE__
+    <div class="sync-bar">
+      <p id="sync-status" role="status">Checking cloud sync…</p>
+      <div class="actions"><button type="button" id="sync-recover" hidden>Back up and use cloud copy</button><button type="button" id="sync-now">Sync now</button></div>
+    </div>
     <div class="heading">
       <div><h1>My loan overview</h1><p>Track balances, due dates and payments in rupees.</p></div>
       <button type="button" id="add-loan" class="primary">+ Add loan</button>
@@ -203,7 +210,7 @@
       </table>
     </details>
     <p class="feedback" id="feedback" role="status" hidden></p>
-    <p class="footnote">Your entries are saved for this account in this browser. Export a backup to keep a copy or move your data to another browser.</p>
+    <p class="footnote">Changes are saved in this browser and sync to your account when online. Export a backup if you want a separate copy.</p>
   </main>
 
   <dialog id="loan-dialog" aria-labelledby="loan-dialog-title">
@@ -320,6 +327,7 @@
     'use strict';
 
     const storageKey = 'my-loan-tracker-account-v1:__TRACKER_ACCOUNT_ID__';
+    const syncStorageKey = storageKey + ':sync';
     const maxPaise = 999999999999;
     const defaults = () => ({ version: 1, loans: [], payments: [] });
     const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -451,6 +459,9 @@
     let paymentLoanId = null;
     let editingPaymentId = null;
     let pendingBackup = null;
+    let syncing = false;
+    let syncAgain = false;
+    let cloudConflict = null;
     let passbookLoanId = null;
     let reviewedPayments = [];
     const loanDialog = byId('loan-dialog');
@@ -508,7 +519,135 @@
       state = next;
       render();
       notify(message);
+      requestSync();
       return true;
+    }
+
+    const hasRecords = data => Boolean(data.loans.length || data.payments.length);
+    const sameRecord = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+
+    function threeWayMerge(base, local, remote) {
+      const merged = { ...remote };
+      for (const field of ['loans', 'payments']) {
+        const before = new Map(base[field].map(item => [item.id, item]));
+        const here = new Map(local[field].map(item => [item.id, item]));
+        const there = new Map(remote[field].map(item => [item.id, item]));
+        const ids = new Set([...there.keys(), ...here.keys(), ...before.keys()]);
+        const result = [];
+        for (const id of ids) {
+          const oldRecord = before.get(id);
+          const localRecord = here.get(id);
+          const remoteRecord = there.get(id);
+          if (!sameRecord(localRecord, remoteRecord) && !sameRecord(localRecord, oldRecord) && !sameRecord(remoteRecord, oldRecord)) return null;
+          const entry = sameRecord(localRecord, oldRecord) ? remoteRecord : localRecord;
+          if (entry) result.push(entry);
+        }
+        merged[field] = result;
+      }
+      merged.screenshotImports = [...new Set([...(remote.screenshotImports ?? []), ...(local.screenshotImports ?? [])])];
+      return validate(merged) ? merged : null;
+    }
+
+    function syncStatus(message, conflict = null) {
+      cloudConflict = conflict;
+      setText('sync-status', message);
+      byId('sync-recover').hidden = !conflict;
+    }
+
+    function readSyncBase() {
+      const saved = localStorage.getItem(syncStorageKey);
+      if (!saved) return null;
+      try {
+        const meta = JSON.parse(saved);
+        if (typeof meta.revision !== 'string' || typeof meta.base !== 'string' || !validate(JSON.parse(meta.base))) return null;
+        return meta;
+      } catch {
+        return null;
+      }
+    }
+
+    const editDialogOpen = () => loanDialog.open || paymentDialog.open || restoreDialog.open || paymentImportDialog.open;
+
+    async function cloudRequest(data, revision) {
+      const options = { cache: 'no-store' };
+      if (data) {
+        options.method = 'POST';
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify({ data, revision });
+      }
+      const response = await fetch('/api/tracker?view=sync', options);
+      if (response.status === 401) throw Error('Sign in again to sync. Your browser copy is safe.');
+      if (response.status === 413) throw Error('This tracker is too large to sync. Your browser copy is safe.');
+      if (response.status === 409) return { conflict: true };
+      if (!response.ok) throw Error('Cloud sync is unavailable. Your browser copy is safe.');
+      return response.json();
+    }
+
+    function recordSyncedCopy(data, revision, updateBrowser) {
+      if (typeof revision !== 'string' || !validate(data)) throw Error('The cloud copy could not be read. Your browser copy is safe.');
+      const source = JSON.stringify(data);
+      if (updateBrowser) {
+        localStorage.setItem(storageKey, source);
+        storedSource = source;
+        state = data;
+        render();
+      }
+      localStorage.setItem(syncStorageKey, JSON.stringify({ revision, base: source }));
+    }
+
+    async function requestSync() {
+      if (syncing) { syncAgain = true; return; }
+      if (editDialogOpen()) return;
+      if (!navigator.onLine) return syncStatus('Offline. Changes are saved in this browser.');
+      syncing = true;
+      const local = state;
+      const source = storedSource;
+      try {
+        const previous = readSyncBase();
+        const synced = await cloudRequest();
+        if (source !== storedSource || localStorage.getItem(storageKey) !== source) {
+          if (source !== storedSource) syncAgain = true;
+          return;
+        }
+        if (editDialogOpen()) return;
+        if (synced.data !== null && (typeof synced.revision !== 'string' || !validate(synced.data))) {
+          throw Error('The cloud copy could not be read. Your browser copy is safe.');
+        }
+        if (synced.data === null && !hasRecords(local)) {
+          return syncStatus('Cloud sync is ready. New records will sync to this account.');
+        }
+        const clean = previous && previous.base === source;
+        if (synced.data && (clean || (!previous && !hasRecords(local)) || sameRecord(local, synced.data))) {
+          recordSyncedCopy(synced.data, synced.revision, !sameRecord(local, synced.data));
+          return syncStatus('Synced to your account.');
+        }
+        let next = local;
+        if (synced.data && previous?.revision !== synced.revision) {
+          next = previous ? threeWayMerge(JSON.parse(previous.base), local, synced.data) : null;
+          if (!next) return syncStatus('This device and the cloud have different records. Both copies are safe.', { ...synced, source });
+        }
+        const written = await cloudRequest(next, synced.revision);
+        if (written.conflict) {
+          syncAgain = true;
+          return;
+        }
+        const canUpdate = source === storedSource && localStorage.getItem(storageKey) === source && !editDialogOpen();
+        if (next !== local && !canUpdate) {
+          syncAgain = true;
+          return;
+        }
+        recordSyncedCopy(next, written.revision, next !== local);
+        syncStatus('Synced to your account.');
+      } catch (error) {
+        const message = /browser copy is safe/i.test(error.message) ? error.message : 'Cloud sync is unavailable. Your browser copy is safe.';
+        syncStatus(message);
+      } finally {
+        syncing = false;
+        if (syncAgain) {
+          syncAgain = false;
+          setTimeout(requestSync, 250);
+        }
+      }
     }
 
     function element(tag, content = '', className = '') {
@@ -1034,7 +1173,7 @@
       }
     });
 
-    byId('export-backup').addEventListener('click', () => {
+    function exportBackup() {
       const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
       const link = element('a');
       link.href = url;
@@ -1043,6 +1182,19 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    byId('export-backup').addEventListener('click', exportBackup);
+    byId('sync-now').addEventListener('click', requestSync);
+    byId('sync-recover').addEventListener('click', () => {
+      const conflict = cloudConflict;
+      if (!conflict || syncing || conflict.source !== storedSource || localStorage.getItem(storageKey) !== storedSource) return;
+      exportBackup();
+      try {
+        recordSyncedCopy(conflict.data, conflict.revision, true);
+        syncStatus('Cloud copy loaded. This device’s previous records were exported as a backup.');
+      } catch {
+        syncStatus('The cloud copy could not be saved in this browser.', conflict);
+      }
     });
 
     const backupInput = byId('import-backup');
@@ -1073,13 +1225,21 @@
     restoreDialog.addEventListener('close', () => { pendingBackup = null; });
     window.addEventListener('storage', event => {
       if (event.key !== storageKey && event.key !== null) return;
-      if (loanDialog.open || paymentDialog.open || restoreDialog.open || paymentImportDialog.open) return;
+      if (editDialogOpen()) return;
       state = defaults();
       load();
       render();
     });
+    for (const dialog of [loanDialog, paymentDialog, restoreDialog, paymentImportDialog]) {
+      dialog.addEventListener('close', requestSync);
+    }
+    window.addEventListener('online', requestSync);
+    window.addEventListener('offline', () => syncStatus('Offline. Changes are saved in this browser.'));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) requestSync(); });
+    setInterval(() => { if (!document.hidden) requestSync(); }, 45_000);
     load();
     render();
+    requestSync();
   </script>
 </body>
 </html>
